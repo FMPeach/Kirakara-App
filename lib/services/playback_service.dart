@@ -14,7 +14,9 @@ enum PlaybackAction {
   vocal(5),
   accompaniment(6),
   volumeUp(7),
-  volumeDown(8);
+  volumeDown(8),
+  pitchUp(9),
+  pitchDown(10);
 
   const PlaybackAction(this.hostCode);
   final int hostCode;
@@ -161,7 +163,13 @@ class PlaybackService extends ChangeNotifier {
   }
 
   void setKey(int key) {
-    _setState(_state.copyWith(key: key.clamp(-6, 6).toInt()));
+    // Keep the requested direction even when the audio value hits its limit.
+    final action = key > _state.key
+        ? PlaybackAction.pitchUp
+        : key < _state.key
+            ? PlaybackAction.pitchDown
+            : null;
+    _setState(_state.copyWith(key: key.clamp(-6, 6).toInt()), action: action);
   }
 
   void transposeBy(int delta) {

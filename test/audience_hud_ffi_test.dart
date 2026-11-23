@@ -12,6 +12,7 @@ void main() {
   final path = Platform.environment['KIRAKARA_SHOW_TEST_DLL'];
   final expectAudioActions =
       Platform.environment['KIRAKARA_SHOW_TEST_AUDIO_ACTIONS'] == '1';
+  final pitchActions = Platform.environment['KIRAKARA_SHOW_TEST_PITCH_ACTIONS'];
   test('shared App PNG crosses the real additive Host ABI', () async {
     final host = KirakaraShowFFI(dllPath: path);
     addTearDown(host.dispose);
@@ -49,6 +50,15 @@ void main() {
       );
       if (expectAudioActions || !hasAction) {
         expect(accepted, expectAudioActions);
+      }
+    }
+    for (final action in [PlaybackAction.pitchUp, PlaybackAction.pitchDown]) {
+      final accepted = host.audienceHud.notifyPlaybackAction(
+        (action: action, sequence: ++sequence),
+      );
+      if (pitchActions != null || !hasAction) {
+        expect(accepted, pitchActions == '1',
+            reason: 'pitch actions use the existing optional notification ABI');
       }
     }
     expect(host.position, 0);

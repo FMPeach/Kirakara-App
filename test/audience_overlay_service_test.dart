@@ -142,15 +142,20 @@ void main() {
     expect(sink.actions, isEmpty);
     expect(announcements.length, afterAnnouncement,
         reason: 'position and volume do not republish text');
-    Future<void> remote(String action, {int? volume}) async {
+    Future<void> remote(String action,
+        {int? volume, int? key, int? delta}) async {
       final client = HttpClient();
       try {
         final request = await client.postUrl(
           lan.localUri!.resolve('/api/playback/$action'),
         );
-        if (volume != null) {
+        if (volume != null || key != null || delta != null) {
           request.headers.contentType = ContentType.json;
-          request.write(jsonEncode({'volume': volume}));
+          request.write(jsonEncode({
+            if (volume != null) 'volume': volume,
+            if (key != null) 'key': key,
+            if (delta != null) 'delta': delta,
+          }));
         }
         final response = await request.close();
         await response.drain<void>();
@@ -252,6 +257,31 @@ void main() {
     ]);
     expect(sink.states, beforeAudio, reason: 'action events do not redraw HUD');
 
+    final pitchStart = sink.actions.length;
+    final beforePitchAnnouncement = announcements.length;
+    playback.setKey(-2);
+    playback.transposeBy(1);
+    await remote('key', delta: 1);
+    await remote('key', key: 6);
+    await remote('key', delta: 1); // Still show the request at the upper limit.
+    await remote('key', key: -6);
+    await remote('key', delta: -1);
+    expect(sink.actions.skip(pitchStart).map((event) => event.action), [
+      PlaybackAction.pitchDown,
+      PlaybackAction.pitchUp,
+      PlaybackAction.pitchUp,
+      PlaybackAction.pitchUp,
+      PlaybackAction.pitchUp,
+      PlaybackAction.pitchDown,
+      PlaybackAction.pitchDown,
+    ]);
+    expect(playback.state.key, -6);
+    expect(playback.state.isPlaying, isFalse);
+    expect(sink.states, beforeAudio,
+        reason: 'pitch actions leave the QR/list card unchanged');
+    expect(announcements.length, beforePitchAnnouncement,
+        reason: 'pitch actions do not restart the announcement');
+
     final toggleStart = sink.actions.length;
     final currentOptions = settings.audienceOverlay;
     await settings.setAudienceOverlay(
@@ -259,6 +289,8 @@ void main() {
     );
     playback.changeVolumeBy(-6);
     await remote('track');
+    playback.transposeBy(1);
+    await remote('key', delta: -1);
     expect(playback.state.volume, 18);
     expect(sink.actions.skip(toggleStart).map((e) => e.action), [
       PlaybackAction.none,
