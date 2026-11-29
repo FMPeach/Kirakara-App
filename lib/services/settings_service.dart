@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../domain/audience_overlay_options.dart';
+import '../domain/preview_overlay_options.dart';
 
 /// 设置持久化 — 便携版：所有设置写入 exe 目录旁 settings/settings.json，
 /// 不依赖 %APPDATA% / SharedPreferences。
@@ -26,11 +27,13 @@ class SettingsService extends ChangeNotifier {
   String _cacheDirectoryPath;
   String? _cacheDirectoryPreference;
   AudienceOverlayOptions _audienceOverlay = const AudienceOverlayOptions();
+  PreviewOverlayOptions _previewOverlay = const PreviewOverlayOptions();
 
   String get customAnnouncement => _customAnnouncement;
   int get prefetchLookahead => _prefetchLookahead;
   String get cacheDirectoryPath => _cacheDirectoryPath;
   AudienceOverlayOptions get audienceOverlay => _audienceOverlay;
+  PreviewOverlayOptions get previewOverlay => _previewOverlay;
 
   // ── settings/settings.json 读写 ────────────────────────────────
 
@@ -50,6 +53,10 @@ class SettingsService extends ChangeNotifier {
             'queue_enabled': _audienceOverlay.queueEnabled,
             'announcement_enabled': _audienceOverlay.announcementEnabled,
             'action_enabled': _audienceOverlay.actionEnabled,
+          },
+          'preview_overlay': {
+            'time_enabled': _previewOverlay.timeEnabled,
+            'qr_enabled': _previewOverlay.qrEnabled,
           },
         }),
         flush: true,
@@ -101,6 +108,15 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> load() async {
     final stored = _readSettings(_settingsFilePath) ?? <String, Object?>{};
+    final preview = stored['preview_overlay'];
+    _previewOverlay = PreviewOverlayOptions(
+      timeEnabled: preview is Map && preview['time_enabled'] is bool
+          ? preview['time_enabled'] as bool
+          : true,
+      qrEnabled: preview is Map && preview['qr_enabled'] is bool
+          ? preview['qr_enabled'] as bool
+          : true,
+    );
     final overlay = stored['audience_overlay'];
     if (overlay is Map) {
       _audienceOverlay = AudienceOverlayOptions(
@@ -139,6 +155,13 @@ class SettingsService extends ChangeNotifier {
   Future<void> setAudienceOverlay(AudienceOverlayOptions value) async {
     if (_audienceOverlay == value) return;
     _audienceOverlay = value;
+    if (!_disposed) notifyListeners();
+    _write();
+  }
+
+  Future<void> setPreviewOverlay(PreviewOverlayOptions value) async {
+    if (_previewOverlay == value) return;
+    _previewOverlay = value;
     if (!_disposed) notifyListeners();
     _write();
   }

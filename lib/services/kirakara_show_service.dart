@@ -14,6 +14,7 @@ import 'playback_asset_cache.dart';
 import 'playback_service.dart';
 import 'playback_slot.dart';
 import 'playback_slot_manager.dart';
+import 'preview_time_notifier.dart';
 
 class KirakaraShowService extends ChangeNotifier {
   KirakaraShowService({
@@ -51,6 +52,7 @@ class KirakaraShowService extends ChangeNotifier {
   bool _isBuffering = false;
   bool _isShowLoading = false;
   int? _showLoadingGeneration;
+  final PreviewTimeNotifier _previewTime = PreviewTimeNotifier();
 
   /// The engine's render surface dimensions.
   int get engineWidth => _ffi?.width ?? 0;
@@ -61,6 +63,7 @@ class KirakaraShowService extends ChangeNotifier {
   bool get isLoading => _isShowLoading;
   int get nativeHandleAddress => _ffi?.nativeHandleAddress ?? 0;
   AudienceHudSink? get audienceHud => _ffi?.audienceHud;
+  ValueListenable<PreviewTimeValue> get previewTime => _previewTime;
 
   /// Call this once after the engine DLL is available.
   void start() {
@@ -99,6 +102,7 @@ class KirakaraShowService extends ChangeNotifier {
     }
     _ffi?.dispose();
     _ffi = null;
+    _previewTime.dispose();
     super.dispose();
   }
 
@@ -132,6 +136,7 @@ class KirakaraShowService extends ChangeNotifier {
 
   void _syncWithPlayback() {
     if (_applyingEnginePosition) return;
+    _publishPreviewTime();
     final ffi = _ffi;
     if (ffi == null) return;
 
@@ -450,6 +455,19 @@ class KirakaraShowService extends ChangeNotifier {
 
   // ── Frame polling ──────────────────────────────────────────────
 
+  void _publishPreviewTime() {
+    final item = _playbackService.state.currentItem;
+    _previewTime.sample(
+      itemId: item?.id,
+      loaded: item != null &&
+          item.id == _loadedItemId &&
+          item.song.id == _loadedSongId &&
+          _preparingItemId == null,
+      position: _enginePosition,
+      duration: _engineDuration,
+    );
+  }
+
   Timer? _framePoller;
 
   void _startFramePoller() {
@@ -473,6 +491,7 @@ class KirakaraShowService extends ChangeNotifier {
     if (duration.isFinite && duration > 0) {
       _engineDuration = Duration(milliseconds: (duration * 1000).round());
     }
+    _publishPreviewTime();
 
     final state = _playbackService.state;
     final itemId = state.currentItem?.id;
@@ -702,6 +721,7 @@ class KirakaraShowService extends ChangeNotifier {
     _lastCompletedItemId = null;
     _sawEngineProgressForItem = false;
     _lastPlaying = true;
+    _publishPreviewTime();
   }
 
   void _syncRequestedPosition(
@@ -723,6 +743,7 @@ class KirakaraShowService extends ChangeNotifier {
 
     ffi.seek(requestedPosition.inMilliseconds / 1000.0);
     _enginePosition = requestedPosition;
+    _publishPreviewTime();
     _lastCompletedItemId = null;
     _sawEngineProgressForItem = false;
   }

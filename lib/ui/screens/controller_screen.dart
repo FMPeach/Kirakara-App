@@ -36,6 +36,7 @@ import '../widgets/kira_design_canvas.dart';
 import '../widgets/ktv_button.dart';
 import 'browse_screen.dart';
 import '../stage/stage_preview_host.dart';
+import '../stage/preview_info_overlay.dart';
 
 part '../controller/widgets/top_bar.dart';
 part '../controller/home/home_screen.dart';
@@ -176,6 +177,13 @@ class _ControllerScreenState extends State<ControllerScreen> {
                                   playbackService: widget.playbackService,
                                   castService: widget.castService,
                                   stageRenderer: widget.stageRenderer,
+                                  previewInfo: PreviewInfoOverlay(
+                                    settingsService: widget.settingsService,
+                                    qrImages: widget.lanServer.qrImages,
+                                    onQrTap: _showQrDialog,
+                                    time:
+                                        widget.kirakaraShowService.previewTime,
+                                  ),
                                 ),
                               ),
                             ),

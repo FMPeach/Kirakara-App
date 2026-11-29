@@ -98,9 +98,11 @@ void main() {
     expect(find.text('歌曲结束前显示播放列表'), findsOneWidget);
     expect(find.text('显示状态指示'), findsOneWidget);
     expect(find.text('显示滚动报幕'), findsOneWidget);
+    expect(find.text('预览窗显示播放时间'), findsOneWidget);
+    expect(find.text('预览窗显示点歌二维码'), findsOneWidget);
     final hudSwitches = find.descendant(
         of: find.byType(SwitchListTile), matching: find.byType(Switch));
-    expect(hudSwitches, findsNWidgets(4));
+    expect(hudSwitches, findsNWidgets(6));
     for (final toggle in tester.widgetList<Switch>(hudSwitches)) {
       expect(toggle.activeThumbColor, outputSwitch.activeThumbColor);
       expect(toggle.activeTrackColor, outputSwitch.activeTrackColor);
@@ -142,6 +144,15 @@ void main() {
             )
             .value,
         isTrue);
+    final timeSwitch = find.widgetWithText(SwitchListTile, '预览窗显示播放时间');
+    final qrSwitch = find.widgetWithText(SwitchListTile, '预览窗显示点歌二维码');
+    expect(tester.widget<SwitchListTile>(timeSwitch).value, isTrue);
+    expect(tester.widget<SwitchListTile>(qrSwitch).value, isTrue);
+    await tester.ensureVisible(timeSwitch);
+    await tester.tap(timeSwitch);
+    await tester.pump();
+    expect(tester.widget<SwitchListTile>(timeSwitch).value, isFalse);
+    expect(tester.widget<SwitchListTile>(qrSwitch).value, isTrue);
   });
 
   testWidgets('browse pages render inside the controller shell',

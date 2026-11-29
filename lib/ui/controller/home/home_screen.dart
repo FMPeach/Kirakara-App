@@ -5,11 +5,13 @@ class _LeftPane extends StatelessWidget {
     required this.playbackService,
     required this.castService,
     required this.stageRenderer,
+    required this.previewInfo,
   });
 
   final PlaybackService playbackService;
   final CastService castService;
   final StageRenderer stageRenderer;
+  final Widget previewInfo;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +67,7 @@ class _LeftPane extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                              if (!castService.isEnabled) previewInfo,
                             ],
                           ),
                   ),

@@ -4,9 +4,82 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kirakara_app/services/settings_service.dart';
 import 'package:kirakara_app/domain/audience_overlay_options.dart';
+import 'package:kirakara_app/domain/preview_overlay_options.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  group('preview overlay settings', () {
+    late Directory directory;
+    late String path;
+
+    setUp(() {
+      directory = Directory.systemTemp.createTempSync('kirakara_preview_');
+      path = p.join(directory.path, 'settings.json');
+      addTearDown(() => directory.deleteSync(recursive: true));
+    });
+
+    SettingsService settings() {
+      final service = SettingsService(
+        initialCacheDirectoryPath: directory.path,
+        settingsFilePath: path,
+      );
+      addTearDown(service.dispose);
+      return service;
+    }
+
+    test('new and old configurations enable both preview cards by default',
+        () async {
+      final service = settings();
+      await service.load();
+      expect(service.previewOverlay, const PreviewOverlayOptions());
+      expect(File(path).existsSync(), isFalse);
+      File(path).writeAsStringSync(jsonEncode({
+        'audience_overlay': {'qr_enabled': false, 'action_enabled': false},
+        'preview_overlay': {'time_enabled': 'false', 'qr_enabled': null},
+      }));
+      await service.load();
+      expect(service.previewOverlay, const PreviewOverlayOptions());
+      expect(service.audienceOverlay.qrEnabled, isFalse);
+    });
+
+    for (final time in [false, true]) {
+      for (final qr in [false, true]) {
+        test('persists time=$time / qr=$qr independently of audience settings',
+            () async {
+          final service = settings();
+          final options =
+              PreviewOverlayOptions(timeEnabled: time, qrEnabled: qr);
+          await service.setAudienceOverlay(
+              const AudienceOverlayOptions(qrEnabled: false));
+          await service.setPreviewOverlay(options);
+          final restored = settings();
+          await restored.load();
+          expect(restored.previewOverlay, options);
+          expect(restored.audienceOverlay.qrEnabled, isFalse);
+          expect(restored.audienceOverlay.queueEnabled, isTrue);
+          final saved = jsonDecode(File(path).readAsStringSync());
+          expect(saved['preview_overlay'], {
+            'time_enabled': time,
+            'qr_enabled': qr,
+          });
+        });
+      }
+    }
+
+    test('repeated equal options do not notify or create a settings file',
+        () async {
+      final service = settings();
+      var notifications = 0;
+      service.addListener(() => notifications++);
+      await service.setPreviewOverlay(const PreviewOverlayOptions());
+      expect(notifications, 0);
+      expect(File(path).existsSync(), isFalse);
+      await service
+          .setPreviewOverlay(service.previewOverlay.copyWith(qrEnabled: false));
+      expect(notifications, 1);
+    });
+  });
+
   group('announcement defaults', () {
     late Directory directory;
     late String path;

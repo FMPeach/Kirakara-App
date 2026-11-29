@@ -159,58 +159,86 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     ]);
   }
 
+  Widget _overlaySwitch(
+      String label, bool value, ValueChanged<bool> onChanged) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label),
+      activeThumbColor: Colors.white,
+      activeTrackColor: KiraColors.red,
+      inactiveThumbColor: const Color(0xffbfc0c6),
+      inactiveTrackColor: const Color(0xff303137),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
+            ? KiraColors.line
+            : states.contains(WidgetState.selected)
+                ? KiraColors.red
+                : const Color(0xff76777e),
+      ),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+
+  Widget _buildPreviewOverlaySection() => ListenableBuilder(
+        listenable: widget.settingsService,
+        builder: (context, _) {
+          final options = widget.settingsService.previewOverlay;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _SectionHeader(
+                  title: '预览窗', icon: Icons.picture_in_picture_outlined),
+              _overlaySwitch(
+                '预览窗显示播放时间',
+                options.timeEnabled,
+                (value) => widget.settingsService.setPreviewOverlay(
+                  options.copyWith(timeEnabled: value),
+                ),
+              ),
+              _overlaySwitch(
+                '预览窗显示点歌二维码',
+                options.qrEnabled,
+                (value) => widget.settingsService.setPreviewOverlay(
+                  options.copyWith(qrEnabled: value),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+
   Widget _buildAudienceOverlaySection() => ListenableBuilder(
         listenable: widget.settingsService,
         builder: (context, _) {
           final options = widget.settingsService.audienceOverlay;
-          Widget overlaySwitch(
-              String label, bool value, ValueChanged<bool> onChanged) {
-            return SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(label),
-              activeThumbColor: Colors.white,
-              activeTrackColor: KiraColors.red,
-              inactiveThumbColor: const Color(0xffbfc0c6),
-              inactiveTrackColor: const Color(0xff303137),
-              trackOutlineColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.disabled)
-                    ? KiraColors.line
-                    : states.contains(WidgetState.selected)
-                        ? KiraColors.red
-                        : const Color(0xff76777e),
-              ),
-              value: value,
-              onChanged: onChanged,
-            );
-          }
-
           return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const _SectionHeader(
                     title: '浮窗设置', icon: Icons.picture_in_picture_alt),
-                overlaySwitch(
+                _overlaySwitch(
                   '显示二维码点歌',
                   options.qrEnabled,
                   (value) => widget.settingsService.setAudienceOverlay(
                     options.copyWith(qrEnabled: value),
                   ),
                 ),
-                overlaySwitch(
+                _overlaySwitch(
                   '歌曲结束前显示播放列表',
                   options.queueEnabled,
                   (value) => widget.settingsService.setAudienceOverlay(
                     options.copyWith(queueEnabled: value),
                   ),
                 ),
-                overlaySwitch(
+                _overlaySwitch(
                   '显示滚动报幕',
                   options.announcementEnabled,
                   (value) => widget.settingsService.setAudienceOverlay(
                     options.copyWith(announcementEnabled: value),
                   ),
                 ),
-                overlaySwitch(
+                _overlaySwitch(
                   '显示状态指示',
                   options.actionEnabled,
                   (value) => widget.settingsService.setAudienceOverlay(
@@ -347,6 +375,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       _buildLanSection(),
                       const Divider(height: 32, color: KiraColors.line),
                       _buildAudienceOverlaySection(),
+                      const Divider(height: 32, color: KiraColors.line),
+                      _buildPreviewOverlaySection(),
                       const Divider(height: 32, color: KiraColors.line),
                       _buildCacheSection(),
                       const Divider(height: 32, color: KiraColors.line),
