@@ -7,10 +7,15 @@ $cases = @(
   @{ version='19.51.36260.0'; arch='x64'; msvc='TRUE'; accepted=$true },
   @{ version='19.51.36242.0'; arch='x64'; msvc='TRUE'; accepted=$false },
   @{ version='19.50.35719.0'; arch='x64'; msvc='TRUE'; accepted=$false },
-  @{ version='19.52.1.0'; arch='x64'; msvc='TRUE'; accepted=$false },
+  @{ version='19.52.1.0'; arch='x64'; msvc='TRUE'; accepted=$true },
+  @{ version='19.52.37029.0'; arch='x64'; msvc='TRUE'; accepted=$true },
+  @{ version='19.53.1.0'; arch='x64'; msvc='TRUE'; accepted=$false },
   @{ version='19.51.36260.0'; arch='X86'; msvc='TRUE'; accepted=$false },
   @{ version='19.51.36260.0'; arch='ARM64'; msvc='TRUE'; accepted=$false },
-  @{ version='19.51.36260.0'; arch='x64'; msvc='FALSE'; accepted=$false }
+  @{ version='19.51.36260.0'; arch='x64'; msvc='FALSE'; accepted=$false },
+  @{ version='19.52.37029.0'; arch='X86'; msvc='TRUE'; accepted=$false },
+  @{ version='19.52.37029.0'; arch='ARM64'; msvc='TRUE'; accepted=$false },
+  @{ version='19.52.37029.0'; arch='x64'; msvc='FALSE'; accepted=$false }
 )
 foreach ($case in $cases) {
   $savedPreference = $ErrorActionPreference
