@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../domain/artist.dart';
+import '../domain/external_song_source.dart';
 import '../domain/media_asset.dart';
 import '../domain/song.dart';
 import 'bilibili_quality.dart';
@@ -504,6 +505,17 @@ Future<BilibiliResolveResult> resolveBilibiliUrl(
     duration: Duration(seconds: durationSec),
     isExternal: true,
     videoMasterClock: streams.audioUrl != null,
+    externalSource: ExternalSongSource(
+      videoId: videoId,
+      cid: cid,
+      page: page,
+      partTitle: pageInfos[idx].title,
+      mainTitle: title,
+      ownerName: ownerName,
+      ownerMid: ownerMid,
+      durationSeconds: pageInfos[idx].duration,
+      quality: streams.quality,
+    ),
     assets: _streamAssets(
       videoId: videoId,
       cid: cid,
@@ -590,6 +602,17 @@ Future<BilibiliPageResolveResult> resolveBilibiliPage({
     duration: Duration(seconds: pageInfo.duration),
     isExternal: true,
     videoMasterClock: streams.audioUrl != null,
+    externalSource: ExternalSongSource(
+      videoId: bvid,
+      cid: pageInfo.cid,
+      page: pageInfo.page,
+      partTitle: pageInfo.title,
+      mainTitle: mainTitle,
+      ownerName: ownerName,
+      ownerMid: ownerMid,
+      durationSeconds: pageInfo.duration,
+      quality: streams.quality,
+    ),
     assets: _streamAssets(
       videoId: bvid,
       cid: pageInfo.cid,

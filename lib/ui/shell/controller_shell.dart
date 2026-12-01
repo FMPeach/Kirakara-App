@@ -17,6 +17,7 @@ class ControllerShell extends StatelessWidget {
       searchService: services.searchService,
       queueService: services.queueService,
       playbackService: services.playbackService,
+      playedHistoryService: services.playedHistoryService,
       assetCache: services.assetCache,
       slotManager: services.slotManager,
       settingsService: services.settingsService,

@@ -28,6 +28,13 @@ class SearchService {
 
   List<Song> get featuredSongs => _allSongs();
 
+  Song? songById(String id) {
+    for (final song in _allSongs()) {
+      if (song.id == id) return song;
+    }
+    return null;
+  }
+
   List<Song> _allSongs() {
     if (_cachedSongs != null) return _cachedSongs!;
 

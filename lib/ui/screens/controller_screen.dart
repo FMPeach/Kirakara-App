@@ -10,6 +10,7 @@ import 'package:flutter/scheduler.dart'
 import '../../domain/announcement_text.dart';
 import '../../domain/media_asset.dart';
 import '../../domain/playback_state.dart';
+import '../../domain/played_history_entry.dart';
 import '../../domain/queue_item.dart';
 import '../../domain/song.dart';
 import '../../engine/stage_renderer.dart';
@@ -22,6 +23,7 @@ import '../../services/lan_server.dart';
 import '../../services/native_window_service.dart';
 import '../../services/playback_asset_cache.dart';
 import '../../services/playback_service.dart';
+import '../../services/played_history_service.dart';
 import '../../services/playback_slot.dart';
 import '../../services/playback_slot_manager.dart';
 import '../../services/queue_service.dart';
@@ -43,6 +45,7 @@ part '../controller/home/home_screen.dart';
 part '../controller/widgets/bottom_bar.dart';
 part '../controller/widgets/settings_dialog.dart';
 part '../controller/widgets/dialog_widgets.dart';
+part '../controller/widgets/queue_dialog.dart';
 part '../controller/widgets/output_dialog.dart';
 
 class ControllerScreen extends StatefulWidget {
@@ -51,6 +54,7 @@ class ControllerScreen extends StatefulWidget {
     required this.searchService,
     required this.queueService,
     required this.playbackService,
+    required this.playedHistoryService,
     required this.assetCache,
     required this.slotManager,
     required this.settingsService,
@@ -65,6 +69,7 @@ class ControllerScreen extends StatefulWidget {
   final SearchService searchService;
   final QueueService queueService;
   final PlaybackService playbackService;
+  final PlayedHistoryService playedHistoryService;
   final PlaybackAssetCache assetCache;
   final PlaybackSlotManager slotManager;
   final SettingsService settingsService;
@@ -363,132 +368,20 @@ class _ControllerScreenState extends State<ControllerScreen> {
 
   void _showQueueDialog() {
     _showControllerDialog<void>(
-      builder: (context) {
-        return AnimatedBuilder(
-          animation: Listenable.merge([
-            widget.queueService,
-            widget.playbackService,
-            widget.assetCache,
-            widget.slotManager,
-          ]),
-          builder: (context, _) {
-            final currentItem = widget.playbackService.state.currentItem;
-            final queueItems = widget.queueService.items;
-            final activeSlot = widget.slotManager.activeSlot;
-            return _KiraDialog(
-              title: '点歌列表',
-              width: 680,
-              child: SizedBox(
-                height: 420,
-                child: Column(
-                  children: [
-                    // ── 正在播放 ──
-                    if (currentItem != null) ...[
-                      _QueueItemRow(
-                        index: 0,
-                        song: currentItem.song,
-                        subtitle:
-                            '${currentItem.song.artist?.name ?? '未知'} · 正在播放',
-                        isCurrent: true,
-                        progress: widget.assetCache.progressForSong(
-                          currentItem.song,
-                        ),
-                        slotProgress: _slotProgressForSong(
-                          currentItem.song,
-                          activeSlot,
-                          isCurrent: true,
-                        ),
-                        failed: false,
-                        onRetry: null,
-                        onBump: null,
-                        onDelete: null,
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            Text(
-                              '下一首',
-                              style: TextStyle(
-                                color: KiraColors.muted,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            SizedBox(width: 10),
-                            Expanded(
-                              child: Divider(height: 1, color: KiraColors.line),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    // ── 队列 ──
-                    Expanded(
-                      child: queueItems.isEmpty
-                          ? const Center(
-                              child: Text(
-                                '队列为空，去点一首歌吧',
-                                style: TextStyle(
-                                  color: KiraColors.muted,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: queueItems.length,
-                              itemBuilder: (context, index) {
-                                final item = queueItems[index];
-                                final progress = widget.assetCache
-                                    .progressForSong(item.song);
-                                final failed = widget.queueService.isFailed(
-                                      item.id,
-                                    ) ||
-                                    progress.hasFailed;
-                                return _QueueItemRow(
-                                  index: index + 1,
-                                  song: item.song,
-                                  subtitle:
-                                      '${item.song.artist?.name ?? '未知'} · ${item.song.category}',
-                                  isCurrent: false,
-                                  progress: progress,
-                                  slotProgress: _slotProgressForSong(
-                                    item.song,
-                                    activeSlot,
-                                    isCurrent: false,
-                                  ),
-                                  failed: failed,
-                                  onRetry: failed
-                                      ? () => _retryQueueItem(item)
-                                      : null,
-                                  onBump: failed
-                                      ? null
-                                      : () {
-                                          widget.queueService.bumpItemToNext(
-                                            item.id,
-                                          );
-                                          widget.playbackService
-                                              .refreshUpNext();
-                                        },
-                                  onDelete: failed
-                                      ? null
-                                      : () {
-                                          widget.queueService.remove(item.id);
-                                          widget.playbackService
-                                              .refreshUpNext();
-                                        },
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (context) => _QueueDialog(controller: this),
     );
+  }
+
+  void _requestHistorySong(PlayedHistoryEntry entry, {required bool bump}) {
+    if (!mounted) return;
+    try {
+      final song = widget.playedHistoryService.songForEntry(entry);
+      bump ? _bumpSong(song) : _addSong(song);
+    } on StateError catch (error) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message.toString())),
+      );
+    }
   }
 
   void _showQrDialog() {

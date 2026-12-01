@@ -501,6 +501,10 @@ class KirakaraShowService extends ChangeNotifier {
     if (!loadedCurrentItem || _preparingItemId != null) {
       return;
     }
+    if (state.isPlaying && engineState == 1 &&
+        pos.isFinite && pos > 0) {
+      _playbackService.markPlaybackStarted(itemId);
+    }
     if (state.isPlaying &&
         songId != null &&
         (engineState == 1 ||

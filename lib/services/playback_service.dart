@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../domain/playback_state.dart';
@@ -36,12 +38,30 @@ class PlaybackService extends ChangeNotifier {
   int _directSequence = 0;
   int _replayRevision = 0;
   PlaybackActionEvent? _actionEvent;
+  String? _startedItemId;
+  bool _disposed = false;
+  final Set<void Function(QueueItem)> _departureListeners = {};
 
   PlaybackState get state => _state;
   int get replayRevision => _replayRevision;
   PlaybackActionEvent? get actionEvent => _actionEvent;
 
-  void disposeService() {}
+  void disposeService() {
+    _disposed = true;
+    _departureListeners.clear();
+  }
+
+  void addDepartureListener(void Function(QueueItem) listener) =>
+      _departureListeners.add(listener);
+
+  void removeDepartureListener(void Function(QueueItem) listener) =>
+      _departureListeners.remove(listener);
+
+  /// Called from the existing loaded-item/engine-progress sample, without
+  /// publishing another playback notification.
+  void markPlaybackStarted(String itemId) {
+    if (_state.currentItem?.id == itemId) _startedItemId = itemId;
+  }
 
   void play() {
     _setState(_state.copyWith(mode: PlaybackMode.playing),
@@ -158,6 +178,7 @@ class PlaybackService extends ChangeNotifier {
   void failCurrent(String error) {
     final item = _state.currentItem;
     if (item == null) return;
+    _startedItemId = null;
     _queueService.retainFailed(item, error);
     next();
   }
@@ -217,6 +238,22 @@ class PlaybackService extends ChangeNotifier {
     // An internal departure from a paused item also clears the pause beneath
     // a temporary audio indicator.
     final previousItem = _state.currentItem;
+    if (previousItem?.id != nextState.currentItem?.id) {
+      final departed = previousItem != null && _startedItemId == previousItem.id
+          ? previousItem
+          : null;
+      _startedItemId = null;
+      if (departed != null && _departureListeners.isNotEmpty) {
+        // Release the transition stack first: history notifications and small
+        // snapshots must not delay standby consumption or native loading.
+        scheduleMicrotask(() {
+          if (_disposed) return;
+          for (final listener in _departureListeners.toList(growable: false)) {
+            listener(departed);
+          }
+        });
+      }
+    }
     if (action == null &&
         previousItem != null &&
         _state.mode == PlaybackMode.paused &&

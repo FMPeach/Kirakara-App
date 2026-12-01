@@ -11,6 +11,7 @@ import '../data/local_db/local_database.dart';
 import '../engine/kirakara_stage_renderer.dart';
 import '../engine/stage_renderer.dart';
 import '../services/bilibili_account_service.dart';
+import '../services/bilibili_resolver.dart';
 import '../services/audience_overlay_service.dart';
 import '../services/cast_service.dart';
 import '../services/display_manager.dart';
@@ -19,6 +20,7 @@ import '../services/lan_server.dart';
 import '../services/lan_network_info.dart';
 import '../services/playback_asset_cache.dart';
 import '../services/playback_service.dart';
+import '../services/played_history_service.dart';
 import '../services/playback_slot_manager.dart';
 import '../services/queue_service.dart';
 import '../services/search_service.dart';
@@ -51,6 +53,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
   late final SearchService searchService;
   late final QueueService queueService;
   late final PlaybackService playbackService;
+  late final PlayedHistoryService playedHistoryService;
   late final DisplayManager displayManager;
   late final CastService castService;
   late final LanServer lanServer;
@@ -112,6 +115,28 @@ class _KirakaraAppState extends State<KirakaraApp> {
       ),
     );
     unawaited(bilibiliAccountService.load());
+    playedHistoryService = PlayedHistoryService(
+      playbackService: playbackService,
+      assetCache: _assetCache,
+      findCatalogSong: searchService.songById,
+      resolveExternalPart: (source) async {
+        final result = await resolveBilibiliPage(
+          bvid: source.videoId,
+          pageInfo: BilibiliPageInfo(
+            cid: source.cid,
+            title: source.partTitle,
+            page: source.page,
+            duration: source.durationSeconds,
+          ),
+          ownerName: source.ownerName,
+          ownerMid: source.ownerMid,
+          mainTitle: source.mainTitle,
+          preferredQuality: bilibiliAccountService.preferredQualityQn,
+          cookieHeader: bilibiliAccountService.cookieHeader,
+        ).onError<BilibiliResolveError>((error, _) => throw StateError(error.message));
+        return result.song;
+      },
+    );
     kirakaraShowService = KirakaraShowService(
       playbackService: playbackService,
       assetCache: _assetCache,
@@ -207,6 +232,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
     _audienceOverlay.dispose();
     castService.dispose();
     unawaited(kirakaraShowService.dispose());
+    playedHistoryService.dispose();
     playbackService.disposeService();
     lanServer.stop();
     lanServer.qrImages.dispose();
@@ -234,6 +260,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
           searchService: searchService,
           queueService: queueService,
           playbackService: playbackService,
+          playedHistoryService: playedHistoryService,
           assetCache: _assetCache,
           slotManager: _slotManager,
           settingsService: settingsService,

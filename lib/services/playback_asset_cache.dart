@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../data/catalog/catalog_endpoint_selector.dart';
 import '../domain/media_asset.dart';
+import '../domain/external_song_source.dart';
 import '../domain/song.dart';
 import 'media_stream_pump.dart';
 import 'playback_media_io_worker.dart';
@@ -107,6 +108,7 @@ class PlaybackAssetCache extends ChangeNotifier {
   final int _maxAutomaticRetries;
   final int _videoReadyBytes;
   final Map<String, Future<void>> _downloads = {};
+  final Map<String, MediaAsset> _activeAssets = {};
   final Map<String, MediaAsset> _streamAssets = {};
   final Map<String, _DownloadState> _downloadStates = {};
   final Map<String, int> _songPriorities = {};
@@ -122,6 +124,71 @@ class PlaybackAssetCache extends ChangeNotifier {
   bool _disposed = false;
 
   String get cacheDirectoryPath => _cacheDir.path;
+
+  String cachePathForAsset(MediaAsset asset) => _localPathFor(asset);
+
+  int? cachedLengthHint(MediaAsset asset) =>
+      _downloadStates[_localPathFor(asset)]?.totalLength;
+
+  MediaAsset? activeAssetFor(MediaAsset asset) =>
+      _activeAssets[_localPathFor(asset)];
+
+  bool hasMissingCompletedAsset(Song song) => song.assets.any((asset) =>
+      _downloadStates[_localPathFor(asset)]?.complete == true &&
+      completedLocalPathFor(asset) == null);
+
+  /// Used on an explicit replay/preparation, never while painting history.
+  String? completedLocalPathFor(MediaAsset asset, {int? minimumLength}) {
+    final path = existingLocalPathFor(asset) ?? _completedPartFor(asset)?.path;
+    if (path == null) return null;
+    try {
+      final length = File(path).lengthSync();
+      final expected = cachedLengthHint(asset);
+      if (length <= 0 || (expected != null && length < expected) ||
+          (minimumLength != null && length < minimumLength)) {
+        return null;
+      }
+      asset.cachedPath = path;
+      return path;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  Future<void> _withPreparedSong(Song song, Future<void> Function() action) {
+    if (song is! DeferredPlaybackSong) return action();
+    return () async {
+      final deferred = song as DeferredPlaybackSong;
+      try {
+        await deferred.preparePlayback();
+        if (_disposed) return;
+        // Complete local replays still use the established HTTP bridge.
+        for (final asset in song.assets) {
+          if (!asset.uri.isScheme('file')) continue;
+          final local = completedLocalPathFor(asset);
+          if (local != null) {
+            // The completed file may still carry its progressive .part name.
+            final state = _downloadStateFor(asset);
+            state.totalLength = await File(local).length();
+            state.downloadedBytes = state.totalLength!;
+            state.persistedBytes = state.totalLength!;
+            state.complete = true;
+            state.resetFailure();
+            state.markAvailable();
+            if (asset.type == MediaAssetType.video && !_disposed) {
+              await _ensureStreamServer();
+              if (_disposed) return;
+              await _prepareStreamAsset(asset);
+            }
+          }
+        }
+        if (!_disposed) await action();
+      } catch (_) {
+        deferred.invalidatePreparation();
+        rethrow;
+      }
+    }();
+  }
 
   /// Current-process counters for diagnosing media I/O overhead.
   ///
@@ -154,7 +221,10 @@ class PlaybackAssetCache extends ChangeNotifier {
 
   /// 确保歌曲全部 assets 完整下载。完成后回填 [MediaAsset.cachedPath] 和
   /// [song.lyricProject.cachedPath]。
-  Future<void> ensureSongAssets(Song song) async {
+  Future<void> ensureSongAssets(Song song) =>
+      _withPreparedSong(song, () => _ensureSongAssets(song));
+
+  Future<void> _ensureSongAssets(Song song) async {
     _songPriorities.putIfAbsent(song.id, () => 0);
     await Future.wait(
       song.assets
@@ -171,7 +241,11 @@ class PlaybackAssetCache extends ChangeNotifier {
   ///
   /// 当前 Show 音频链路仍需要先拿到完整音频再解码，因此 vocal/inst 仍然
   /// 会被等待。视频只有在尚未完整落盘时才注册本机渐进缓存入口。
-  Future<void> ensurePlaybackAssets(
+  Future<void> ensurePlaybackAssets(Song song, {bool awaitAudio = true}) =>
+      _withPreparedSong(
+          song, () => _ensurePlaybackAssets(song, awaitAudio: awaitAudio));
+
+  Future<void> _ensurePlaybackAssets(
     Song song, {
     bool awaitAudio = true,
   }) async {
@@ -222,7 +296,10 @@ class PlaybackAssetCache extends ChangeNotifier {
 
   /// 完整缓存必需资源后结束。供滚动下载调度使用，封面单独在后台处理。
   /// 视频的起播阈值只影响播放准备，不会提前完成这个 Future。
-  Future<void> cacheQueuedSong(Song song) async {
+  Future<void> cacheQueuedSong(Song song) =>
+      _withPreparedSong(song, () => _cacheQueuedSong(song));
+
+  Future<void> _cacheQueuedSong(Song song) async {
     _songPriorities.putIfAbsent(song.id, () => 2);
     final videos = <MediaAsset>[];
     final downloads = <Future<void>>[];
@@ -379,7 +456,10 @@ class PlaybackAssetCache extends ChangeNotifier {
       downloadedBytes += progress.downloadedBytes;
       bytesPerSecond += progress.bytesPerSecond;
       if (progress.isComplete) completeAssets++;
-      if (progress.isFailed) {
+      // A history descriptor can point at a file that was evicted while queued.
+      // Its normal admission refreshes the source; this is not a download error.
+      if (progress.isFailed &&
+          !(song is DeferredPlaybackSong && asset.uri.isScheme('file'))) {
         failedAssets++;
         errorMessage ??= progress.errorMessage;
       }
@@ -506,6 +586,7 @@ class PlaybackAssetCache extends ChangeNotifier {
     }
 
     late final Future<void> future;
+    _activeAssets[localPath] = asset;
     future = _ensureOneDownload(
       songId: songId,
       url: url,
@@ -516,6 +597,9 @@ class PlaybackAssetCache extends ChangeNotifier {
     ).whenComplete(() {
       if (identical(_downloads[key], future)) {
         _downloads.remove(key);
+      }
+      if (identical(_activeAssets[localPath], asset)) {
+        _activeAssets.remove(localPath);
       }
     });
     _downloads[key] = future;
@@ -1090,7 +1174,8 @@ class PlaybackAssetCache extends ChangeNotifier {
     final token = _registerStreamAsset(asset);
     final worker = _mediaIoWorker;
     if (worker == null) return;
-    final url = await _resolvedRemoteUrlFor(asset);
+    final url = await _resolvedRemoteUrlFor(asset) ??
+        (asset.uri.isScheme('file') ? asset.uri.toString() : null);
     if (url == null) return;
     await worker.registerStreamAsset(
       token: token,
@@ -1552,6 +1637,7 @@ class PlaybackAssetCache extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _activeAssets.clear();
     _progressNotifyTimer?.cancel();
     _progressNotifyTimer = null;
     _downloadConnectionPool.dispose();

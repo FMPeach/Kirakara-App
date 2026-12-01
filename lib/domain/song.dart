@@ -1,4 +1,5 @@
 import 'artist.dart';
+import 'external_song_source.dart';
 import 'lyric_project.dart';
 import 'media_asset.dart';
 
@@ -16,6 +17,7 @@ class Song {
     this.coverColor = 0xffdd3e38,
     this.isExternal = false,
     this.videoMasterClock = false,
+    this.externalSource,
   });
 
   final String id;
@@ -30,6 +32,7 @@ class Song {
   final int coverColor;
   final bool isExternal;
   final bool videoMasterClock;
+  final ExternalSongSource? externalSource;
 
   /// 外部歌曲可包含独立视频/音频，但没有 KRL 和原唱/伴奏切换。
   bool get isExternalSong => isExternal;

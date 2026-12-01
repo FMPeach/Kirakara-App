@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../domain/external_song_source.dart';
 import '../domain/song.dart';
 
 /// 为当前首、下一首和后续缓存分别调度。后排补位按五秒间隔逐首放行。
@@ -29,7 +30,9 @@ class PlaybackDownloadScheduler {
   bool _disposed = false;
 
   // 同一组资源的重复点播共用下载，版本和地址参与任务身份。
-  static String identityOf(Song song) => jsonEncode([
+  static String identityOf(Song song) => song is DeferredPlaybackSong
+      ? (song as DeferredPlaybackSong).downloadIdentity
+      : jsonEncode([
         song.id,
         for (final asset in song.assets)
           [asset.id, asset.type.name, asset.version, asset.uri.toString()],

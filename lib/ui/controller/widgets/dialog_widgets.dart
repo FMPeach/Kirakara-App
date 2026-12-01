@@ -73,6 +73,7 @@ class _SlotProgress {
 
 class _QueueItemRow extends StatelessWidget {
   const _QueueItemRow({
+    super.key,
     required this.index,
     required this.song,
     required this.subtitle,
@@ -81,20 +82,24 @@ class _QueueItemRow extends StatelessWidget {
     required this.failed,
     this.slotProgress,
     this.onRetry,
+    this.onAdd,
     this.onBump,
     this.onDelete,
+    this.showDownloadStatus = true,
   });
 
   final int index;
   final Song song;
   final String subtitle;
   final bool isCurrent;
-  final PlaybackAssetProgress progress;
+  final PlaybackAssetProgress? progress;
   final bool failed;
   final _SlotProgress? slotProgress;
   final VoidCallback? onRetry;
+  final VoidCallback? onAdd;
   final VoidCallback? onBump;
   final VoidCallback? onDelete;
+  final bool showDownloadStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +170,7 @@ class _QueueItemRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _DownloadStatus(
-                  progress: progress,
+                  progress: progress!,
                   slotProgress: slotProgress,
                   failed: failed,
                 ),
@@ -197,12 +202,17 @@ class _QueueItemRow extends StatelessWidget {
               ],
             )
           else ...[
-            _DownloadStatus(
-              progress: progress,
-              slotProgress: slotProgress,
-              failed: failed,
-            ),
+            if (showDownloadStatus)
+              _DownloadStatus(
+                progress: progress!,
+                slotProgress: slotProgress,
+                failed: failed,
+              ),
             const SizedBox(width: 10),
+            if (onAdd != null) ...[
+              _HistoryAddButton(onTap: onAdd!),
+              const SizedBox(width: 6),
+            ],
             if (onRetry != null)
               _QueueRetryButton(onTap: onRetry)
             else if (onBump != null)
@@ -223,6 +233,40 @@ class _QueueItemRow extends StatelessWidget {
               ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _HistoryAddButton extends StatelessWidget {
+  const _HistoryAddButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 80,
+      height: 38,
+      child: TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          foregroundColor: KiraColors.red,
+          backgroundColor: KiraColors.red.withValues(alpha: 0.1),
+          padding: EdgeInsets.zero,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          side: BorderSide(color: KiraColors.red.withValues(alpha: 0.25)),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.add, size: 17),
+            SizedBox(width: 4),
+            Text('点歌',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+          ],
+        ),
       ),
     );
   }
