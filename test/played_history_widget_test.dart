@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -160,6 +161,96 @@ Future<ControllerScreen> _mountRoom(WidgetTester tester,
 }
 
 void main() {
+  testWidgets('only queue tabs keep surfaces unchanged on hover and press',
+      (tester) async {
+    await _mountRoom(tester, historyCount: 1, queuedCount: 1);
+    final inactiveTab = find.widgetWithText(TextButton, '已唱 1');
+    final tab = tester.widget<TextButton>(inactiveTab);
+    final idle = tab.style!.foregroundColor!.resolve({})!;
+    expect(idle.a, lessThan(0.5));
+    expect(tab.child, isA<SizedBox>());
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(inactiveTab));
+    await tester.pump();
+    final hoverText = tester.widget<RichText>(find
+        .descendant(of: inactiveTab, matching: find.byType(RichText))
+        .first);
+    expect(hoverText.text.style!.color!.a, greaterThan(idle.a));
+    await mouse.down(tester.getCenter(inactiveTab));
+    await tester.pump();
+    final pressedText = tester.widget<RichText>(find
+        .descendant(of: inactiveTab, matching: find.byType(RichText))
+        .first);
+    expect(pressedText.text.style!.color, hoverText.text.style!.color);
+    await mouse.up();
+    await tester.pumpAndSettle();
+    final tabs = [
+      tester.widget<TextButton>(find.widgetWithText(TextButton, '待播 1')),
+      tester.widget<TextButton>(find.widgetWithText(TextButton, '已唱 1')),
+    ];
+    for (final style in tabs.map((button) => button.style!)) {
+      final background = style.backgroundColor?.resolve({});
+      final side = style.side?.resolve({});
+      for (final state in [
+        WidgetState.hovered,
+        WidgetState.pressed,
+        WidgetState.focused
+      ]) {
+        expect(style.overlayColor!.resolve({state}), Colors.transparent);
+        expect(style.backgroundColor?.resolve({state}), background);
+        expect(style.side?.resolve({state}), side);
+      }
+      expect(style.splashFactory, NoSplash.splashFactory);
+      expect(style.animationDuration, Duration.zero);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('all non-tab queue buttons keep normal hover and ripple',
+      (tester) async {
+    final screen = await _mountRoom(tester, historyCount: 1, queuedCount: 1);
+    void expectNormalFeedback(Finder button) {
+      final ink = tester.widget<InkResponse>(find.descendant(
+          of: button,
+          matching: find.byWidgetPredicate((widget) => widget is InkResponse)));
+      final theme = Theme.of(tester.element(button));
+      expect(ink.splashFactory ?? theme.splashFactory,
+          isNot(NoSplash.splashFactory));
+      for (final state in [WidgetState.hovered, WidgetState.pressed]) {
+        final overlay = ink.overlayColor?.resolve({state}) ??
+            (state == WidgetState.hovered
+                ? ink.hoverColor
+                : ink.highlightColor) ??
+            (state == WidgetState.hovered
+                ? theme.hoverColor
+                : theme.highlightColor);
+        expect(overlay.a, greaterThan(0));
+      }
+    }
+
+    expectNormalFeedback(find.byTooltip('顶到下一首'));
+    expectNormalFeedback(find.byTooltip('移除'));
+    await tester.tap(find.text('已唱 1'));
+    await tester.pumpAndSettle();
+    expectNormalFeedback(find.widgetWithText(TextButton, '点歌'));
+    expectNormalFeedback(find.byTooltip('顶到下一首'));
+    expectNormalFeedback(find.byTooltip('移除'));
+    await tester.tap(find.text('待播 1'));
+    await tester.pumpAndSettle();
+    screen.queueService.markFailed(screen.queueService.items.single.id, 'test');
+    await tester.pump();
+    expectNormalFeedback(find.byTooltip('重试下载'));
+    final close = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == '关闭');
+    expect(tester.widget<IconButton>(close).style, isNull);
+    expectNormalFeedback(close);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+  });
+
   testWidgets(
       'divider tabs share fixed playing row, size and isolated history actions',
       (tester) async {

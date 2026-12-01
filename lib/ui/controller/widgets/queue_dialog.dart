@@ -211,28 +211,49 @@ class _QueueDividerTab extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
+      child: TextButton(
+        onPressed: onTap,
+        style: ButtonStyle(
+          foregroundColor: _queueTabForeground(
+            selected
+                ? KiraColors.cream
+                : KiraColors.cream.withValues(alpha: 0.38),
+          ),
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          splashFactory: NoSplash.splashFactory,
+          animationDuration: Duration.zero,
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          minimumSize: const WidgetStatePropertyAll(Size.zero),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: SizedBox(
           height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-              border: Border(
-                  bottom: BorderSide(
-            color: selected ? KiraColors.teal : Colors.transparent,
-            width: 2,
-          ))),
-          child: Text('$label $count',
-              style: TextStyle(
-                color: selected ? KiraColors.cream : KiraColors.muted,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-              )),
+          child: Center(
+            widthFactor: 1,
+            child: Text('$label $count',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                )),
+          ),
         ),
       ),
     );
   }
 }
+
+WidgetStateProperty<Color> _queueTabForeground(Color color) =>
+    WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return color.withValues(alpha: 0.4);
+      }
+      if (states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.pressed) ||
+          states.contains(WidgetState.focused)) {
+        return Color.lerp(color, KiraColors.cream, 0.35)!;
+      }
+      return color;
+    });
 
 class _QueueEmpty extends StatelessWidget {
   const _QueueEmpty({required this.message});
