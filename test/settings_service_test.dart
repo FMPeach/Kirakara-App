@@ -27,12 +27,19 @@ void main() {
       return service;
     }
 
-    test('new and old configurations enable both preview cards by default',
-        () async {
+    test('new and old configurations default time off and QR on', () async {
       final service = settings();
+      expect(service.previewOverlay.timeEnabled, isFalse);
+      expect(service.previewOverlay.qrEnabled, isTrue);
       await service.load();
       expect(service.previewOverlay, const PreviewOverlayOptions());
       expect(File(path).existsSync(), isFalse);
+      File(path).writeAsStringSync(jsonEncode({
+        'audience_overlay': {'qr_enabled': false, 'action_enabled': false},
+      }));
+      await service.load();
+      expect(service.previewOverlay.timeEnabled, isFalse);
+      expect(service.previewOverlay.qrEnabled, isTrue);
       File(path).writeAsStringSync(jsonEncode({
         'audience_overlay': {'qr_enabled': false, 'action_enabled': false},
         'preview_overlay': {'time_enabled': 'false', 'qr_enabled': null},

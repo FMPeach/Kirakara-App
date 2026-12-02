@@ -1,7 +1,7 @@
 /// 主控预览窗的角标设置，与观众端浮窗分别保存。
 class PreviewOverlayOptions {
   const PreviewOverlayOptions({
-    this.timeEnabled = true,
+    this.timeEnabled = false,
     this.qrEnabled = true,
   });
 

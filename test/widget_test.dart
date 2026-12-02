@@ -146,12 +146,12 @@ void main() {
         isTrue);
     final timeSwitch = find.widgetWithText(SwitchListTile, '预览窗显示播放时间');
     final qrSwitch = find.widgetWithText(SwitchListTile, '预览窗显示点歌二维码');
-    expect(tester.widget<SwitchListTile>(timeSwitch).value, isTrue);
+    expect(tester.widget<SwitchListTile>(timeSwitch).value, isFalse);
     expect(tester.widget<SwitchListTile>(qrSwitch).value, isTrue);
     await tester.ensureVisible(timeSwitch);
     await tester.tap(timeSwitch);
     await tester.pump();
-    expect(tester.widget<SwitchListTile>(timeSwitch).value, isFalse);
+    expect(tester.widget<SwitchListTile>(timeSwitch).value, isTrue);
     expect(tester.widget<SwitchListTile>(qrSwitch).value, isTrue);
   });
 

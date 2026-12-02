@@ -112,7 +112,7 @@ class SettingsService extends ChangeNotifier {
     _previewOverlay = PreviewOverlayOptions(
       timeEnabled: preview is Map && preview['time_enabled'] is bool
           ? preview['time_enabled'] as bool
-          : true,
+          : false,
       qrEnabled: preview is Map && preview['qr_enabled'] is bool
           ? preview['qr_enabled'] as bool
           : true,

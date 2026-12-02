@@ -133,7 +133,8 @@ void main() {
         expect(find.text('01:14/05:14'), findsNothing);
       }
     }
-    await settings.setPreviewOverlay(const PreviewOverlayOptions());
+    await settings
+        .setPreviewOverlay(const PreviewOverlayOptions(timeEnabled: true));
     await tester.pumpWidget(host());
     expect(find.text('扫码点歌'), findsOneWidget);
     expect(find.text('01:14/05:14'), findsOneWidget);
@@ -142,6 +143,8 @@ void main() {
 
   testWidgets('clock stays visible in idle, pause and sampled playback',
       (tester) async {
+    await settings
+        .setPreviewOverlay(const PreviewOverlayOptions(timeEnabled: true));
     await tester.pumpWidget(host());
     expect(find.text('未播放歌曲'), findsOneWidget);
     expect(find.byIcon(Icons.schedule_outlined), findsOneWidget);
@@ -164,6 +167,8 @@ void main() {
 
   testWidgets('equal-width cards reflow without replacing the QR image',
       (tester) async {
+    await settings
+        .setPreviewOverlay(const PreviewOverlayOptions(timeEnabled: true));
     await qrImages.updateEndpoint(endpoint);
     await tester.pumpWidget(host());
     final timeCard = find.byKey(const ValueKey('preview-time-card'));
@@ -180,8 +185,8 @@ void main() {
     expect(time.listeners, 0);
     expect(tester.getTopLeft(qrCard).dy, top);
     expect(identical(tester.element(find.byType(Image)), imageElement), isTrue);
-    await settings
-        .setPreviewOverlay(const PreviewOverlayOptions(qrEnabled: false));
+    await settings.setPreviewOverlay(
+        const PreviewOverlayOptions(timeEnabled: true, qrEnabled: false));
     await tester.pump();
     expect(timeCard, findsOneWidget);
     expect(qrCard, findsNothing);
@@ -196,6 +201,8 @@ void main() {
 
   testWidgets('time updates leave the QR widget and decoded image unchanged',
       (tester) async {
+    await settings
+        .setPreviewOverlay(const PreviewOverlayOptions(timeEnabled: true));
     await qrImages.updateEndpoint(endpoint);
     await tester.pumpWidget(host());
     final image = tester.widget<Image>(find.byType(Image));
@@ -218,6 +225,8 @@ void main() {
 
   testWidgets('the information column inherits design-canvas scaling',
       (tester) async {
+    await settings
+        .setPreviewOverlay(const PreviewOverlayOptions(timeEnabled: true));
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1920, 1080);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -255,6 +264,20 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(tester.getRect(timeCard), scaled);
+  });
+
+  testWidgets('default time card is hidden without a time subscription',
+      (tester) async {
+    await qrImages.updateEndpoint(endpoint);
+    await tester.pumpWidget(host());
+    expect(find.byKey(const ValueKey('preview-time-card')), findsNothing);
+    expect(find.byKey(const ValueKey('preview-qr-card')), findsOneWidget);
+    expect(time.listeners, 0);
+    await settings
+        .setPreviewOverlay(const PreviewOverlayOptions(timeEnabled: true));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('preview-time-card')), findsOneWidget);
+    expect(time.listeners, 1);
   });
 }
 
