@@ -25,7 +25,7 @@ class CandidateBar extends StatelessWidget {
       height: 52,
       alignment: Alignment.centerLeft,
       decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: KiraColors.line)),
+        border: Border(top: BorderSide(color: KiraColors.borderSubtle)),
       ),
       child: error != null && error.isNotEmpty
           ? _CandidateError(message: error, preedit: preedit)
@@ -113,8 +113,8 @@ class _PreeditChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: const Color(0x12ffffff),
-        borderRadius: BorderRadius.circular(8),
+        color: KiraColors.bg,
+        borderRadius: BorderRadius.circular(KiraRadii.sm),
         border: Border.all(color: KiraColors.line),
       ),
       child: Text(
@@ -124,7 +124,7 @@ class _PreeditChip extends StatelessWidget {
         style: const TextStyle(
           color: KiraColors.muted,
           fontSize: 16,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
@@ -148,13 +148,14 @@ class _CandidateChip extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(KiraRadii.sm),
+        hoverColor: KiraColors.surfaceHover,
         child: Ink(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: KiraColors.surface2,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(KiraRadii.sm),
             border: Border.all(color: KiraColors.line),
           ),
           child: Center(
@@ -163,7 +164,7 @@ class _CandidateChip extends StatelessWidget {
               style: const TextStyle(
                 color: KiraColors.cream,
                 fontSize: 16,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),

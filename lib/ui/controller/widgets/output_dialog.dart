@@ -78,9 +78,9 @@ class _OutputDialogState extends State<_OutputDialog> {
         final dualActive = widget.displayManager.mode == DisplayMode.dualScreen;
         final castActive = widget.castService.isEnabled;
         return Dialog(
-          backgroundColor: const Color(0xff1b1c20),
+          backgroundColor: KiraColors.surface,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(KiraRadii.lg),
             side: const BorderSide(color: KiraColors.lineStrong),
           ),
           child: ConstrainedBox(
@@ -293,7 +293,11 @@ class _ManualDlnaRendererDialogState extends State<_ManualDlnaRendererDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: const Color(0xff202126),
+      backgroundColor: KiraColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(KiraRadii.lg),
+        side: const BorderSide(color: KiraColors.lineStrong),
+      ),
       title: const Text(
         '手动添加 DLNA 设备',
         style: TextStyle(color: KiraColors.cream),
@@ -358,7 +362,7 @@ class _OutputModeSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: active ? const Color(0x09dd3e38) : Colors.transparent,
+      color: active ? const Color(0x0ad9463e) : Colors.transparent,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -375,9 +379,14 @@ class _OutputModeSection extends StatelessWidget {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: active
-                          ? const Color(0x24dd3e38)
+                          ? KiraColors.accentSoft
                           : KiraColors.surface2,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(KiraRadii.md),
+                      border: Border.all(
+                        color: active
+                            ? KiraColors.accentBorder
+                            : KiraColors.borderSubtle,
+                      ),
                     ),
                     child: Icon(
                       icon,
@@ -529,9 +538,13 @@ class _OutputDeviceRow extends StatelessWidget {
                 height: 36,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color:
-                      selected ? const Color(0x1f22c59b) : KiraColors.surface2,
-                  borderRadius: BorderRadius.circular(8),
+                  color: selected ? KiraColors.tealSoft : KiraColors.surface2,
+                  borderRadius: BorderRadius.circular(KiraRadii.md),
+                  border: Border.all(
+                    color: selected
+                        ? KiraColors.tealBorder
+                        : KiraColors.borderSubtle,
+                  ),
                 ),
                 child: Icon(
                   icon,

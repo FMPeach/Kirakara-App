@@ -18,9 +18,9 @@ class PreviewInfoOverlay extends StatelessWidget {
   });
 
   static const cardWidth = 180.0;
-  static const _background = Color(0xf00e121a);
-  static const _border = Color(0x1fffffff);
-  static const _foreground = Color(0xfff8fafc);
+  static const _background = Color(0xe60e1014);
+  static const _border = Color(0x1cffffff);
+  static const _foreground = Color(0xfff2efe9);
 
   final SettingsService settingsService;
   final PhoneOrderQrService qrImages;
@@ -75,7 +75,7 @@ class _PreviewTimeCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: PreviewInfoOverlay._background,
           border: Border.all(color: PreviewInfoOverlay._border),
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: BorderRadius.circular(7),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -158,13 +158,13 @@ class _PreviewQrCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: PreviewInfoOverlay._background,
               border: Border.all(color: PreviewInfoOverlay._border),
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(6),
                   child: Image.memory(
                     image.pngBytes,
                     width: 150,

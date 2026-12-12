@@ -205,14 +205,10 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
           child: Container(
             height: 70,
             padding: const EdgeInsets.symmetric(horizontal: 18),
-            decoration: BoxDecoration(
-              color: const Color(0xfff3eee5),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0x1fffffff)),
-            ),
+            decoration: KiraDecorations.recessed(radius: KiraRadii.md),
             child: Row(
               children: [
-                const Icon(Icons.link, color: KiraColors.red, size: 24),
+                const Icon(Icons.link, color: KiraColors.muted, size: 22),
                 const SizedBox(width: 12),
                 Expanded(
                   child: TextField(
@@ -221,17 +217,17 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                     focusNode: _focusNode,
                     enabled: !_loading,
                     style: const TextStyle(
-                      color: Color(0xff222222),
+                      color: KiraColors.cream,
                       fontSize: 16,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w500,
                     ),
                     decoration: const InputDecoration(
                       border: InputBorder.none,
                       hintText: 'https://www.bilibili.com/video/BV... 或 BV号',
                       hintStyle: TextStyle(
-                        color: Color(0xff77746d),
+                        color: KiraColors.muted,
                         fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     onSubmitted: (_) => _resolve(),
@@ -254,17 +250,17 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2.5),
                   )
-                : const Icon(Icons.content_paste, size: 22),
+                : const Icon(Icons.content_paste, size: 20),
             label: const Text(
               '粘贴',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
             ),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: KiraColors.red,
-              side: const BorderSide(color: KiraColors.red, width: 2),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
+            style: KiraButtonStyles.console(
+              background: KiraColors.surface2,
+              foreground: KiraColors.cream,
+              borderColor: KiraColors.lineStrong,
+              radius: KiraRadii.md,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
             ),
           ),
         ),
@@ -288,18 +284,10 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
               _loading ? '解析中' : '解析',
               style: const TextStyle(
                 fontSize: 22,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            style: FilledButton.styleFrom(
-              backgroundColor: KiraColors.red,
-              foregroundColor: Colors.white,
-              disabledBackgroundColor: KiraColors.red.withValues(alpha: 0.45),
-              disabledForegroundColor: Colors.white.withValues(alpha: 0.45),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
+            style: KiraButtonStyles.primary(radius: KiraRadii.md),
           ),
         ),
       ],
@@ -328,15 +316,10 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
             const SizedBox(height: 20),
             FilledButton.icon(
               onPressed: _reset,
-              icon: const Icon(Icons.refresh, size: 25),
+              icon: const Icon(Icons.refresh, size: 24),
               label: const Text('重试',
-                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
-              style: FilledButton.styleFrom(
-                backgroundColor: KiraColors.red,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+              style: KiraButtonStyles.primary(radius: KiraRadii.md),
             ),
           ],
         ),
@@ -354,17 +337,17 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xff1a1c20),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: KiraColors.lineStrong),
+              decoration: KiraDecorations.card(
+                color: KiraColors.surface2,
+                borderColor: KiraColors.lineStrong,
+                radius: KiraRadii.lg,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ── Cover image ──
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(KiraRadii.md),
                     child: SizedBox(
                       width: 160,
                       child: AspectRatio(
@@ -393,7 +376,7 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                           style: const TextStyle(
                             color: KiraColors.cream,
                             fontSize: 25,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             height: 1.3,
                           ),
                         ),
@@ -401,9 +384,9 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                         Text(
                           r.ownerName,
                           style: const TextStyle(
-                            color: Color(0xffcccccc),
+                            color: KiraColors.textSecondary,
                             fontSize: 17,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -439,10 +422,12 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                               return Material(
                                 color: isActive
                                     ? KiraColors.red
-                                    : const Color(0xff2a2c32),
-                                borderRadius: BorderRadius.circular(8),
+                                    : KiraColors.surface3,
+                                borderRadius:
+                                    BorderRadius.circular(KiraRadii.sm),
                                 child: InkWell(
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius:
+                                      BorderRadius.circular(KiraRadii.sm),
                                   onTap: isActive || _pageLoading
                                       ? null
                                       : () => _switchPage(i),
@@ -466,9 +451,9 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                                             style: TextStyle(
                                               color: isActive
                                                   ? Colors.white
-                                                  : KiraColors.muted,
+                                                  : KiraColors.textSecondary,
                                               fontSize: 14,
-                                              fontWeight: FontWeight.w700,
+                                              fontWeight: FontWeight.w600,
                                             ),
                                           ),
                                   ),
@@ -492,19 +477,15 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                           height: 48,
                           child: FilledButton(
                             onPressed: _addToQueue,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: KiraColors.red,
-                              foregroundColor: Colors.white,
+                            style: KiraButtonStyles.primary(
+                              radius: KiraRadii.md,
                               padding: EdgeInsets.zero,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
                             ),
                             child: const Text(
                               '点歌',
                               style: TextStyle(
                                 fontSize: 20,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
@@ -514,7 +495,8 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                           color: Colors.transparent,
                           child: InkWell(
                             onTap: _bumpToNext,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(KiraRadii.md),
+                            hoverColor: KiraColors.surfaceHover,
                             child: const Padding(
                               padding: EdgeInsets.symmetric(
                                   horizontal: 10, vertical: 8),
@@ -529,7 +511,7 @@ class _ExternalLinkPanelState extends State<_ExternalLinkPanel> {
                                     style: TextStyle(
                                       color: KiraColors.muted,
                                       fontSize: 13,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ],

@@ -22,25 +22,43 @@ class KtvIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isTealAccent = !active && foregroundColor == KiraColors.teal;
+    final style = active
+        ? KiraButtonStyles.primary(
+            radius: KiraRadii.md,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+          )
+        : KiraButtonStyles.console(
+            background:
+                isTealAccent ? const Color(0xff182224) : KiraColors.surface2,
+            hoverBackground:
+                isTealAccent ? const Color(0xff1d2b2d) : KiraColors.surfaceHover,
+            foreground: foregroundColor ?? KiraColors.cream,
+            borderColor:
+                isTealAccent ? KiraColors.tealBorder : KiraColors.line,
+            hoverBorderColor:
+                isTealAccent ? KiraColors.teal : KiraColors.lineStrong,
+            radius: KiraRadii.md,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+          );
+
     return SizedBox(
       width: width,
       height: 80,
       child: FilledButton(
         onPressed: onPressed,
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          backgroundColor: active ? KiraColors.red : KiraColors.surface2,
-          foregroundColor: foregroundColor ?? KiraColors.cream,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: KiraColors.line),
-          ),
-        ),
+        style: style,
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 30),
+            Icon(
+              icon,
+              size: 28,
+              color: active
+                  ? Colors.white
+                  : foregroundColor ?? KiraColors.textSecondary,
+            ),
             if (label != null) ...[
               const SizedBox(width: 12),
               Flexible(
@@ -49,7 +67,7 @@ class KtvIconButton extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 25,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -79,14 +97,12 @@ class SquareIconButton extends StatelessWidget {
       dimension: size,
       child: IconButton.filled(
         onPressed: onPressed,
-        icon: Icon(icon, size: size * 0.52),
-        style: IconButton.styleFrom(
-          backgroundColor: KiraColors.surface3,
-          foregroundColor: KiraColors.cream,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: KiraColors.line),
-          ),
+        icon: Icon(icon, size: size * 0.50),
+        style: KiraButtonStyles.console(
+          background: KiraColors.surface3,
+          foreground: KiraColors.textSecondary,
+          radius: KiraRadii.md,
+          padding: EdgeInsets.zero,
         ),
       ),
     );

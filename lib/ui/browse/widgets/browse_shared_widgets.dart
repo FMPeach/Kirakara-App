@@ -11,18 +11,16 @@ class _BackButton extends StatelessWidget {
       height: 56,
       child: FilledButton.icon(
         onPressed: onPressed,
-        icon: const Icon(Icons.chevron_left, size: 28),
+        icon: const Icon(Icons.chevron_left, size: 26),
         label: const Text(
           '返回',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
         ),
-        style: FilledButton.styleFrom(
-          backgroundColor: KiraColors.surface2,
-          foregroundColor: KiraColors.cream,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: KiraColors.line),
-          ),
+        style: KiraButtonStyles.console(
+          background: KiraColors.surface2,
+          foreground: KiraColors.cream,
+          radius: KiraRadii.md,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
         ),
       ),
     );
@@ -48,21 +46,22 @@ class _AvatarLetter extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
+        color: KiraColors.surface2,
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color(0xff3f6fea),
-            Color(0xffd94e91),
+            Color(0x52528ae6),
+            Color(0x52c95d8a),
           ],
         ),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0x29ffffff)),
+        borderRadius: BorderRadius.circular(KiraRadii.md),
+        border: Border.all(color: KiraColors.lineStrong),
       ),
       child: Text(
         name.isEmpty ? '?' : name.characters.first,
         style: TextStyle(
-          color: Colors.white,
+          color: KiraColors.cream,
           fontSize: fontSize ?? size * 0.42,
           fontWeight: FontWeight.w700,
         ),
@@ -82,15 +81,20 @@ class _CountPill extends StatelessWidget {
       height: 26,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: const Color(0x1af2b84b),
-        borderRadius: BorderRadius.circular(999),
+        color: KiraColors.amberSoft,
+        borderRadius: BorderRadius.circular(KiraRadii.sm),
+        border: Border.all(color: KiraColors.amberBorder),
       ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          color: KiraColors.amber,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: KiraColors.amber,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
         ),
       ),
     );
@@ -110,7 +114,7 @@ class _EmptyState extends StatelessWidget {
         style: const TextStyle(
           color: KiraColors.muted,
           fontSize: 20,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
@@ -129,18 +133,6 @@ IconData _categoryIcon(String name) {
   };
 }
 
-BoxDecoration _panelDecoration() {
-  return BoxDecoration(
-    color: KiraColors.surface,
-    borderRadius: BorderRadius.circular(10),
-    border: Border.all(color: KiraColors.line),
-  );
-}
+BoxDecoration _panelDecoration() => KiraDecorations.panel();
 
-BoxDecoration _cardDecoration() {
-  return BoxDecoration(
-    color: KiraColors.surface2,
-    borderRadius: BorderRadius.circular(10),
-    border: Border.all(color: KiraColors.line),
-  );
-}
+BoxDecoration _cardDecoration() => KiraDecorations.card();

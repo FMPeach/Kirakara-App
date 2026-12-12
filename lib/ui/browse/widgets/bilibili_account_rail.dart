@@ -61,7 +61,7 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
   Widget build(BuildContext context) {
     final service = widget.accountService;
     return DecoratedBox(
-      decoration: _panelDecoration(),
+      decoration: KiraDecorations.panel(color: KiraColors.sidebar),
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
@@ -93,7 +93,7 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
           style: TextStyle(
             color: KiraColors.cream,
             fontSize: 27,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 10),
@@ -101,9 +101,9 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
           '登录后可获取更高画质',
           textAlign: TextAlign.center,
           style: TextStyle(
-            color: KiraColors.muted,
+            color: KiraColors.textSecondary,
             fontSize: 15,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w500,
           ),
         ),
         const Spacer(),
@@ -156,14 +156,13 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
             icon: const Icon(Icons.refresh, size: 23),
             label: const Text(
               '刷新二维码',
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
             ),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: KiraColors.cream,
-              side: const BorderSide(color: KiraColors.lineStrong),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
+            style: KiraButtonStyles.console(
+              background: KiraColors.surface2,
+              foreground: KiraColors.cream,
+              borderColor: KiraColors.lineStrong,
+              radius: KiraRadii.md,
             ),
           ),
         ),
@@ -186,7 +185,7 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
           style: const TextStyle(
             color: KiraColors.cream,
             fontSize: 28,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 10),
@@ -198,10 +197,10 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              color: KiraColors.muted,
+              color: KiraColors.textSecondary,
               fontSize: 15,
               height: 1.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),
@@ -213,7 +212,7 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
             style: TextStyle(
               color: KiraColors.muted,
               fontSize: 15,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
@@ -228,14 +227,16 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
             icon: const Icon(Icons.logout, size: 22),
             label: const Text(
               '退出登录',
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
             ),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: KiraColors.red,
-              side: const BorderSide(color: KiraColors.red),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
+            style: KiraButtonStyles.console(
+              background: Colors.transparent,
+              hoverBackground: KiraColors.accentSoft,
+              pressedBackground: const Color(0x30d9463e),
+              foreground: const Color(0xfff06e68),
+              borderColor: KiraColors.accentBorder,
+              hoverBorderColor: KiraColors.red,
+              radius: KiraRadii.md,
             ),
           ),
         ),
@@ -302,10 +303,10 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
           child: Container(
             height: 62,
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
+            decoration: KiraDecorations.card(
               color: KiraColors.surface2,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: KiraColors.lineStrong),
+              borderColor: KiraColors.line,
+              radius: KiraRadii.md,
             ),
             child: Row(
               children: [
@@ -319,7 +320,7 @@ class _BilibiliAccountRailState extends State<_BilibiliAccountRail> {
                       fontFamily: _fontFamily,
                       fontFamilyFallback: _fontFamilyFallback,
                       fontSize: 18,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),

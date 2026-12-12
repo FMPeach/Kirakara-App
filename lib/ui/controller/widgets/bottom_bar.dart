@@ -22,7 +22,7 @@ class _BottomBar extends StatelessWidget {
       height: 115,
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 18),
       decoration: const BoxDecoration(
-        color: Color(0xff15161a),
+        color: KiraColors.sidebar,
         border: Border(top: BorderSide(color: KiraColors.line)),
       ),
       child: Row(
@@ -38,7 +38,11 @@ class _BottomBar extends StatelessWidget {
             width: 400,
             height: 80,
             padding: const EdgeInsets.symmetric(horizontal: 18),
-            decoration: _surfaceDecoration(color: KiraColors.surface2),
+            decoration: KiraDecorations.card(
+              color: KiraColors.surface2,
+              borderColor: KiraColors.line,
+              radius: KiraRadii.md,
+            ),
             child: Row(
               children: [
                 const SizedBox(
@@ -46,8 +50,9 @@ class _BottomBar extends StatelessWidget {
                   child: Text(
                     '音量',
                     style: TextStyle(
+                      color: KiraColors.textSecondary,
                       fontSize: 25,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -58,13 +63,19 @@ class _BottomBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: KiraColors.bg,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: KiraColors.borderSubtle),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: LinearProgressIndicator(
-                      minHeight: 12,
+                      minHeight: 10,
                       value: state.volume / 100,
                       color: KiraColors.amber,
-                      backgroundColor: const Color(0xff34363d),
+                      backgroundColor: Colors.transparent,
                     ),
                   ),
                 ),

@@ -61,7 +61,8 @@ class _ArtistCard extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(KiraRadii.md),
+        hoverColor: const Color(0x0cffffff),
         child: Ink(
           decoration: _cardDecoration(),
           child: Padding(
@@ -91,9 +92,9 @@ class _ArtistCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: KiraColors.muted,
+                          color: KiraColors.textSecondary,
                           fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -125,7 +126,7 @@ class _ArtistDetailRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final selectedArtist = artist;
     return DecoratedBox(
-      decoration: _panelDecoration(),
+      decoration: KiraDecorations.panel(color: KiraColors.sidebar),
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
@@ -164,10 +165,10 @@ class _ArtistDetailRail extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: KiraColors.muted,
+                color: KiraColors.textSecondary,
                 fontSize: 18,
                 height: 1.35,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const Spacer(),
@@ -176,9 +177,9 @@ class _ArtistDetailRail extends StatelessWidget {
               width: double.infinity,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0x1af2b84b),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0x45f2b84b)),
+                color: KiraColors.amberSoft,
+                borderRadius: BorderRadius.circular(KiraRadii.md),
+                border: Border.all(color: KiraColors.amberBorder),
               ),
               child: Text(
                 '共 $songCount 首歌曲',
@@ -186,6 +187,7 @@ class _ArtistDetailRail extends StatelessWidget {
                   color: KiraColors.amber,
                   fontSize: 24,
                   fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ),

@@ -57,8 +57,9 @@ class _TopBar extends StatelessWidget {
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-              color: KiraColors.cream,
-              borderRadius: BorderRadius.circular(10),
+              color: KiraColors.surface2,
+              borderRadius: BorderRadius.circular(KiraRadii.md),
+              border: Border.all(color: KiraColors.lineStrong),
             ),
             clipBehavior: Clip.antiAlias,
             child: Image.asset(
@@ -92,9 +93,9 @@ class _TopBar extends StatelessWidget {
       height: 60,
       padding: const EdgeInsets.symmetric(horizontal: 19),
       decoration: BoxDecoration(
-        color: const Color(0xff111216),
-        border: Border.all(color: KiraColors.line),
-        borderRadius: BorderRadius.circular(10),
+        color: KiraColors.bg,
+        border: Border.all(color: KiraColors.borderSubtle),
+        borderRadius: BorderRadius.circular(KiraRadii.md),
       ),
       child: Row(
         children: [
@@ -169,7 +170,7 @@ class _TopBar extends StatelessWidget {
       height: 95,
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 18),
       decoration: const BoxDecoration(
-        color: Color(0xf5121317),
+        color: KiraColors.sidebar,
         border: Border(bottom: BorderSide(color: KiraColors.line)),
       ),
       child: Row(
@@ -544,9 +545,9 @@ class _TickerTag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 13),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: const Color(0x1af2b84b),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0x2ef2b84b)),
+        color: KiraColors.amberSoft,
+        borderRadius: BorderRadius.circular(KiraRadii.sm),
+        border: Border.all(color: KiraColors.amberBorder),
       ),
       child: Text(
         text,
@@ -571,21 +572,22 @@ class _TopSearchEntry extends StatelessWidget {
       height: 60,
       child: FilledButton(
         onPressed: onPressed,
-        style: FilledButton.styleFrom(
+        style: KiraButtonStyles.console(
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(horizontal: 18),
-          backgroundColor: KiraColors.surface2,
-          foregroundColor: KiraColors.muted,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: KiraColors.line),
-          ),
+          background: KiraColors.bg,
+          hoverBackground: KiraColors.surface,
+          pressedBackground: KiraColors.bg,
+          foreground: KiraColors.muted,
+          borderColor: KiraColors.line,
+          hoverBorderColor: KiraColors.lineStrong,
+          radius: KiraRadii.md,
         ),
         child: const Row(
           children: [
             Icon(
               Icons.search,
-              size: 30,
+              size: 26,
             ),
             SizedBox(width: 12),
             Expanded(
@@ -595,7 +597,7 @@ class _TopSearchEntry extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 19,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
@@ -625,14 +627,12 @@ class _TopIconButton extends StatelessWidget {
       child: IconButton.filled(
         onPressed: onPressed,
         tooltip: tooltip,
-        icon: Icon(icon, size: 30),
-        style: IconButton.styleFrom(
-          backgroundColor: KiraColors.surface2,
-          foregroundColor: KiraColors.cream,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: const BorderSide(color: KiraColors.line),
-          ),
+        icon: Icon(icon, size: 26),
+        style: KiraButtonStyles.console(
+          background: KiraColors.surface2,
+          foreground: KiraColors.textSecondary,
+          radius: KiraRadii.md,
+          padding: EdgeInsets.zero,
         ),
       ),
     );
@@ -661,22 +661,20 @@ class _TopTextButton extends StatelessWidget {
       height: 60,
       child: FilledButton(
         onPressed: onPressed,
-        style: FilledButton.styleFrom(
+        style: KiraButtonStyles.console(
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          backgroundColor:
-              active ? const Color(0x1fdd3e38) : KiraColors.surface2,
-          foregroundColor: active ? const Color(0xffff827d) : KiraColors.cream,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: active ? const Color(0x6bdd3e38) : KiraColors.line,
-            ),
-          ),
+          background: active ? KiraColors.accentSoft : KiraColors.surface2,
+          hoverBackground:
+              active ? const Color(0x30d9463e) : KiraColors.surfaceHover,
+          foreground: active ? const Color(0xffff827d) : KiraColors.textSecondary,
+          borderColor: active ? KiraColors.accentBorder : KiraColors.line,
+          hoverBorderColor: active ? KiraColors.red : KiraColors.lineStrong,
+          radius: KiraRadii.md,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 30),
+            Icon(icon, size: 26),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -684,7 +682,7 @@ class _TopTextButton extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 19,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),

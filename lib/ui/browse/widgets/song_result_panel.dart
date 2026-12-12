@@ -78,10 +78,11 @@ class _ResultHero extends StatelessWidget {
       height: 116,
       padding: const EdgeInsets.symmetric(horizontal: 30),
       decoration: const BoxDecoration(
+        color: KiraColors.surface2,
         gradient: LinearGradient(
           colors: [
-            Color(0xff79335f),
-            Color(0xff33466f),
+            Color(0x24c95d8a),
+            Color(0x14528ae6),
           ],
         ),
         border: Border(bottom: BorderSide(color: KiraColors.line)),
@@ -109,9 +110,9 @@ class _ResultHero extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Color(0xdfffffff),
+                    color: KiraColors.textSecondary,
                     fontSize: 19,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -123,6 +124,7 @@ class _ResultHero extends StatelessWidget {
               color: KiraColors.amber,
               fontSize: 50,
               fontWeight: FontWeight.w700,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
         ],
@@ -152,15 +154,23 @@ class _SongResultCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(
           children: [
-            SizedBox(
+            Container(
               width: 52,
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: KiraColors.surface3,
+                borderRadius: BorderRadius.circular(KiraRadii.md),
+                border: Border.all(color: KiraColors.borderSubtle),
+              ),
               child: Text(
                 (index + 1).toString().padLeft(2, '0'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: KiraColors.amber,
-                  fontSize: 23,
+                  fontSize: 21,
                   fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -177,7 +187,7 @@ class _SongResultCard extends StatelessWidget {
                     style: const TextStyle(
                       color: KiraColors.cream,
                       fontSize: 26,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 7),
@@ -186,9 +196,9 @@ class _SongResultCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: KiraColors.muted,
+                      color: KiraColors.textSecondary,
                       fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],
@@ -204,7 +214,8 @@ class _SongResultCard extends StatelessWidget {
                     color: Colors.transparent,
                     child: InkWell(
                       onTap: () => onBumpSong(song),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(KiraRadii.md),
+                      hoverColor: KiraColors.surfaceHover,
                       child: const Padding(
                         padding:
                             EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -212,14 +223,14 @@ class _SongResultCard extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(Icons.arrow_upward,
-                                size: 14, color: KiraColors.muted),
+                                size: 15, color: KiraColors.muted),
                             SizedBox(width: 4),
                             Text(
                               '顶歌',
                               style: TextStyle(
                                 color: KiraColors.muted,
                                 fontSize: 14,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
@@ -233,19 +244,15 @@ class _SongResultCard extends StatelessWidget {
                     height: 56,
                     child: FilledButton(
                       onPressed: () => onAddSong(song),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: KiraColors.red,
-                        foregroundColor: Colors.white,
+                      style: KiraButtonStyles.primary(
+                        radius: KiraRadii.md,
                         padding: EdgeInsets.zero,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
                       ),
                       child: const Text(
                         '点歌',
                         style: TextStyle(
                           fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),

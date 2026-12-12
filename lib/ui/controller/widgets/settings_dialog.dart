@@ -98,13 +98,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         maxLength: 120,
         maxLines: 2,
         style: const TextStyle(color: KiraColors.cream),
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           hintText: '留空则不显示自定义文字',
-          hintStyle: TextStyle(color: KiraColors.muted),
-          border: OutlineInputBorder(),
+          hintStyle: const TextStyle(color: KiraColors.muted),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(KiraRadii.md),
+            borderSide: const BorderSide(color: KiraColors.line),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(KiraRadii.md),
+            borderSide: const BorderSide(color: KiraColors.line),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(KiraRadii.md),
+            borderSide: const BorderSide(color: KiraColors.accentBorder),
+          ),
           filled: true,
-          fillColor: KiraColors.surface2,
-          counterStyle: TextStyle(color: KiraColors.muted),
+          fillColor: KiraColors.bg,
+          counterStyle: const TextStyle(color: KiraColors.muted),
         ),
       ),
       const SizedBox(height: 8),
@@ -112,9 +123,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         alignment: Alignment.centerRight,
         child: FilledButton(
           onPressed: _savingAnnouncement ? null : _saveAnnouncement,
-          style: FilledButton.styleFrom(
-            backgroundColor: KiraColors.surface2,
-            foregroundColor: KiraColors.cream,
+          style: KiraButtonStyles.console(
+            background: KiraColors.surface2,
+            foreground: KiraColors.cream,
+            radius: KiraRadii.md,
           ),
           child: _savingAnnouncement
               ? const SizedBox(
@@ -308,9 +320,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
         trailing: FilledButton(
           onPressed: _pickingCacheDirectory ? null : _pickCacheDirectory,
-          style: FilledButton.styleFrom(
-            backgroundColor: KiraColors.surface2,
-            foregroundColor: KiraColors.cream,
+          style: KiraButtonStyles.console(
+            background: KiraColors.surface2,
+            foreground: KiraColors.cream,
+            radius: KiraRadii.md,
           ),
           child: _pickingCacheDirectory
               ? const SizedBox(
@@ -334,9 +347,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: const Color(0xff17181c),
+      backgroundColor: KiraColors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(KiraRadii.lg),
         side: const BorderSide(color: KiraColors.lineStrong),
       ),
       child: ConstrainedBox(

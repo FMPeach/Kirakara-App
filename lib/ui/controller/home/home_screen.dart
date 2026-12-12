@@ -36,10 +36,11 @@ class _LeftPane extends StatelessWidget {
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
+                  color: KiraColors.bgOuter,
+                  borderRadius: BorderRadius.circular(KiraRadii.lg),
                 ),
                 foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(KiraRadii.lg),
                   border: Border.all(color: KiraColors.lineStrong),
                 ),
                 child: Center(
@@ -56,14 +57,19 @@ class _LeftPane extends StatelessWidget {
                                   child: FilledButton(
                                     onPressed: playbackService.play,
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: KiraColors.cream,
-                                      foregroundColor: const Color(0xff17181c),
-                                      shape: const CircleBorder(),
-                                      fixedSize: const Size(138, 138),
+                                      backgroundColor:
+                                          const Color(0xe016181e),
+                                      foregroundColor: KiraColors.cream,
+                                      shape: const CircleBorder(
+                                        side: BorderSide(
+                                          color: KiraColors.lineStrong,
+                                        ),
+                                      ),
+                                      fixedSize: const Size(116, 116),
                                     ),
                                     child: const Icon(
                                       Icons.play_arrow,
-                                      size: 70,
+                                      size: 54,
                                     ),
                                   ),
                                 ),
@@ -82,7 +88,7 @@ class _LeftPane extends StatelessWidget {
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 28),
-                      decoration: _surfaceDecoration(),
+                      decoration: KiraDecorations.panel(),
                       child: Row(
                         children: [
                           _SongCover(song: song, size: 98),
@@ -108,9 +114,9 @@ class _LeftPane extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    color: KiraColors.muted,
+                                    color: KiraColors.textSecondary,
                                     fontSize: 21,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ],
@@ -124,7 +130,7 @@ class _LeftPane extends StatelessWidget {
                   Container(
                     width: 268,
                     padding: const EdgeInsets.all(19),
-                    decoration: _surfaceDecoration(),
+                    decoration: KiraDecorations.panel(),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -133,7 +139,7 @@ class _LeftPane extends StatelessWidget {
                           style: TextStyle(
                             color: KiraColors.muted,
                             fontSize: 20,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const Spacer(),
@@ -153,6 +159,7 @@ class _LeftPane extends StatelessWidget {
                                   color: KiraColors.amber,
                                   fontSize: 48,
                                   fontWeight: FontWeight.w700,
+                                  fontFeatures: [FontFeature.tabularFigures()],
                                 ),
                               ),
                             ),
@@ -241,12 +248,8 @@ class _RightPane extends StatelessWidget {
             subtitle: '按歌曲标题、编号或作品名查找',
             chips: const ['拼音', '编号', '收藏'],
             icon: Icons.music_note,
-            colors: const [
-              Color(0xff8f2425),
-              KiraColors.red,
-              Color(0xffe58c41)
-            ],
-            leadingStripe: true,
+            accentColor: KiraColors.red,
+            primaryCard: true,
             onTap: () => onPanel('歌名点歌'),
           ),
         ),
@@ -257,11 +260,7 @@ class _RightPane extends StatelessWidget {
             subtitle: '按歌手、社团、角色或声库筛选',
             chips: const ['歌手', '社团', '声库'],
             icon: Icons.mic_external_on,
-            colors: const [
-              Color(0xff2f62db),
-              KiraColors.blue,
-              Color(0xff70a7ff)
-            ],
+            accentColor: KiraColors.blue,
             onTap: () => onPanel('歌手点歌'),
           ),
         ),
@@ -272,11 +271,7 @@ class _RightPane extends StatelessWidget {
             subtitle: '热门、动画、同人、VOCALOID',
             chips: const ['热门', '动画', '同人', 'VOCALOID'],
             icon: Icons.library_music,
-            colors: const [
-              Color(0xffbb3d79),
-              KiraColors.pink,
-              Color(0xffff91bd)
-            ],
+            accentColor: KiraColors.pink,
             onTap: () => onPanel('分类点歌'),
           ),
         ),
@@ -289,11 +284,7 @@ class _RightPane extends StatelessWidget {
                 child: _SmallMenuCard(
                   title: '外链点歌',
                   icon: Icons.link,
-                  colors: const [
-                    Color(0xff281b72),
-                    KiraColors.violet,
-                    Color(0xff6d54d6),
-                  ],
+                  accentColor: KiraColors.violet,
                   onTap: () => onPanel('外链点歌'),
                 ),
               ),
@@ -303,11 +294,7 @@ class _RightPane extends StatelessWidget {
                 child: _SmallMenuCard(
                   title: '排行榜',
                   icon: Icons.emoji_events,
-                  colors: const [
-                    Color(0xffa85422),
-                    KiraColors.orange,
-                    Color(0xfff0a258),
-                  ],
+                  accentColor: KiraColors.amber,
                   compact: true,
                   onTap: () => onPanel('排行榜'),
                 ),
@@ -326,18 +313,18 @@ class _MenuCard extends StatelessWidget {
     required this.subtitle,
     required this.chips,
     required this.icon,
-    required this.colors,
+    required this.accentColor,
     required this.onTap,
-    this.leadingStripe = false,
+    this.primaryCard = false,
   });
 
   final String title;
   final String subtitle;
   final List<String> chips;
   final IconData icon;
-  final List<Color> colors;
+  final Color accentColor;
   final VoidCallback onTap;
-  final bool leadingStripe;
+  final bool primaryCard;
 
   @override
   Widget build(BuildContext context) {
@@ -345,39 +332,47 @@ class _MenuCard extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(KiraRadii.lg),
+        hoverColor: const Color(0x0cffffff),
+        highlightColor: const Color(0x10ffffff),
         child: Ink(
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: colors),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0x3dffffff)),
+            color: KiraColors.surface,
+            gradient: RadialGradient(
+              center: const Alignment(-0.85, 0),
+              radius: 1.15,
+              colors: [
+                accentColor.withValues(alpha: primaryCard ? 0.12 : 0.09),
+                Colors.transparent,
+              ],
+            ),
+            borderRadius: BorderRadius.circular(KiraRadii.lg),
+            border: Border.all(
+              color: primaryCard
+                  ? accentColor.withValues(alpha: 0.30)
+                  : KiraColors.line,
+            ),
+            boxShadow: KiraShadows.panel,
           ),
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (leadingStripe)
-                const Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  child: ColoredBox(
-                    color: Color(0xb8ffffff),
-                    child: SizedBox(width: 10),
-                  ),
-                ),
-              const Positioned(
-                right: -48,
-                bottom: -68,
+              Positioned(
+                left: 0,
+                top: 14,
+                bottom: 14,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Color(0x1fffffff),
-                    shape: BoxShape.circle,
+                    color: accentColor.withValues(alpha: 0.88),
+                    borderRadius: const BorderRadius.horizontal(
+                      right: Radius.circular(3),
+                    ),
                   ),
-                  child: SizedBox(width: 212, height: 212),
+                  child: const SizedBox(width: 4),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 35),
+                padding: const EdgeInsets.fromLTRB(36, 0, 34, 0),
                 child: Row(
                   children: [
                     Expanded(
@@ -390,6 +385,7 @@ class _MenuCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
+                              color: KiraColors.cream,
                               fontSize: 50,
                               height: 1,
                               fontWeight: FontWeight.w700,
@@ -401,14 +397,14 @@ class _MenuCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              color: Color(0xcaffffff),
+                              color: KiraColors.textSecondary,
                               fontSize: 19,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 15),
                           Wrap(
-                            spacing: 9,
+                            spacing: 8,
                             runSpacing: 5,
                             children: [
                               for (final chip in chips)
@@ -418,14 +414,22 @@ class _MenuCard extends StatelessWidget {
                                     horizontal: 11,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0x29ffffff),
-                                    borderRadius: BorderRadius.circular(999),
+                                    color: const Color(0x0dffffff),
+                                    borderRadius:
+                                        BorderRadius.circular(KiraRadii.sm),
+                                    border: Border.all(
+                                      color: KiraColors.borderSubtle,
+                                    ),
                                   ),
-                                  child: Text(
-                                    chip,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
+                                  child: Center(
+                                    widthFactor: 1,
+                                    child: Text(
+                                      chip,
+                                      style: const TextStyle(
+                                        color: KiraColors.textSecondary,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -435,7 +439,11 @@ class _MenuCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 22),
-                    Icon(icon, size: 72, color: const Color(0xeaffffff)),
+                    Icon(
+                      icon,
+                      size: 56,
+                      color: accentColor.withValues(alpha: 0.90),
+                    ),
                   ],
                 ),
               ),
@@ -451,14 +459,14 @@ class _SmallMenuCard extends StatelessWidget {
   const _SmallMenuCard({
     required this.title,
     required this.icon,
-    required this.colors,
+    required this.accentColor,
     required this.onTap,
     this.compact = false,
   });
 
   final String title;
   final IconData icon;
-  final List<Color> colors;
+  final Color accentColor;
   final VoidCallback onTap;
   final bool compact;
 
@@ -468,41 +476,74 @@ class _SmallMenuCard extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(KiraRadii.lg),
+        hoverColor: const Color(0x0cffffff),
+        highlightColor: const Color(0x10ffffff),
         child: Ink(
           decoration: BoxDecoration(
-            gradient: LinearGradient(colors: colors),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0x3dffffff)),
+            color: KiraColors.surface,
+            gradient: RadialGradient(
+              center: compact
+                  ? const Alignment(0, -0.85)
+                  : const Alignment(-0.85, 0),
+              radius: 1.15,
+              colors: [
+                accentColor.withValues(alpha: 0.10),
+                Colors.transparent,
+              ],
+            ),
+            borderRadius: BorderRadius.circular(KiraRadii.lg),
+            border: Border.all(color: KiraColors.line),
+            boxShadow: KiraShadows.panel,
           ),
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const Positioned(
-                right: -48,
-                bottom: -68,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Color(0x1fffffff),
-                    shape: BoxShape.circle,
+              if (compact)
+                Positioned(
+                  top: 0,
+                  left: 20,
+                  right: 20,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.85),
+                      borderRadius: const BorderRadius.vertical(
+                        bottom: Radius.circular(3),
+                      ),
+                    ),
+                    child: const SizedBox(height: 4),
                   ),
-                  child: SizedBox(width: 212, height: 212),
+                )
+              else
+                Positioned(
+                  left: 0,
+                  top: 14,
+                  bottom: 14,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.85),
+                      borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(3),
+                      ),
+                    ),
+                    child: const SizedBox(width: 4),
+                  ),
                 ),
-              ),
               Center(
                 child: compact
                     ? Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(icon, size: 38),
+                          Icon(icon, size: 32, color: accentColor),
                           const SizedBox(height: 9),
                           Text(
                             title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
+                              color: KiraColors.cream,
                               fontSize: 21,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
@@ -510,14 +551,15 @@ class _SmallMenuCard extends StatelessWidget {
                     : Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(icon, size: 40),
-                          const SizedBox(width: 15),
+                          Icon(icon, size: 34, color: accentColor),
+                          const SizedBox(width: 14),
                           Flexible(
                             child: Text(
                               title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
+                                color: KiraColors.cream,
                                 fontSize: 34,
                                 fontWeight: FontWeight.w700,
                               ),

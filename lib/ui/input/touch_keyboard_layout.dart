@@ -56,12 +56,15 @@ class _KeyboardKey extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(KiraRadii.md),
+        hoverColor: KiraColors.surfaceHover,
+        highlightColor: KiraColors.surfaceActive,
         child: Ink(
           decoration: BoxDecoration(
-            color: KiraColors.surface2,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0x1affffff)),
+            color: action ? KiraColors.surface3 : KiraColors.surface2,
+            borderRadius: BorderRadius.circular(KiraRadii.md),
+            border: Border.all(color: KiraColors.line),
+            boxShadow: KiraShadows.control,
           ),
           child: Center(
             child: Text(
@@ -71,7 +74,7 @@ class _KeyboardKey extends StatelessWidget {
               style: TextStyle(
                 color: action ? KiraColors.amber : KiraColors.cream,
                 fontSize: action ? 15 : 17,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),

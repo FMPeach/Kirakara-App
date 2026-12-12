@@ -16,7 +16,7 @@ class _RankingRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: _panelDecoration(),
+      decoration: KiraDecorations.panel(color: KiraColors.sidebar),
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
@@ -24,14 +24,14 @@ class _RankingRail extends StatelessWidget {
           children: [
             _BackButton(onPressed: onBack),
             const SizedBox(height: 28),
-            const Divider(color: KiraColors.line, height: 1),
+            const Divider(color: KiraColors.borderSubtle, height: 1),
             const SizedBox(height: 24),
             const Text(
               '榜单分类',
               style: TextStyle(
                 color: KiraColors.muted,
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 14),
@@ -46,20 +46,22 @@ class _RankingRail extends StatelessWidget {
                     height: 96,
                     child: FilledButton(
                       onPressed: () => onSelected(cat.name),
-                      style: FilledButton.styleFrom(
+                      style: KiraButtonStyles.console(
                         alignment: Alignment.centerLeft,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
-                        backgroundColor:
-                            active ? KiraColors.orange : KiraColors.surface,
-                        foregroundColor: KiraColors.cream,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          side: BorderSide(
-                            color: active
-                                ? const Color(0x56ffcd9c)
-                                : KiraColors.line,
-                          ),
-                        ),
+                        background:
+                            active ? KiraColors.amberSoft : KiraColors.surface2,
+                        hoverBackground: active
+                            ? const Color(0x2edfa844)
+                            : KiraColors.surfaceHover,
+                        foreground: KiraColors.cream,
+                        borderColor: active
+                            ? KiraColors.amberBorder
+                            : KiraColors.borderSubtle,
+                        hoverBorderColor: active
+                            ? KiraColors.amber
+                            : KiraColors.lineStrong,
+                        radius: KiraRadii.md,
                       ),
                       child: Row(
                         children: [
@@ -67,10 +69,22 @@ class _RankingRail extends StatelessWidget {
                             width: 54,
                             height: 54,
                             decoration: BoxDecoration(
-                              color: const Color(0x1fffffff),
-                              borderRadius: BorderRadius.circular(10),
+                              color: active
+                                  ? const Color(0x2edfa844)
+                                  : const Color(0x0fffffff),
+                              borderRadius: BorderRadius.circular(KiraRadii.md),
+                              border: Border.all(
+                                color: active
+                                    ? KiraColors.amberBorder
+                                    : KiraColors.borderSubtle,
+                              ),
                             ),
-                            child: Icon(cat.icon, color: KiraColors.cream),
+                            child: Icon(
+                              cat.icon,
+                              color: active
+                                  ? KiraColors.amber
+                                  : KiraColors.textSecondary,
+                            ),
                           ),
                           const SizedBox(width: 14),
                           Expanded(
@@ -93,9 +107,9 @@ class _RankingRail extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    color: KiraColors.muted,
+                                    color: KiraColors.textSecondary,
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ],
@@ -133,7 +147,7 @@ class _SongScopeRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: _panelDecoration(),
+      decoration: KiraDecorations.panel(color: KiraColors.sidebar),
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
@@ -141,14 +155,14 @@ class _SongScopeRail extends StatelessWidget {
           children: [
             _BackButton(onPressed: onBack),
             const SizedBox(height: 28),
-            const Divider(color: KiraColors.line, height: 1),
+            const Divider(color: KiraColors.borderSubtle, height: 1),
             const SizedBox(height: 24),
             Text(
               title,
               style: const TextStyle(
                 color: KiraColors.muted,
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 14),
@@ -192,7 +206,7 @@ class _OptionRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: _panelDecoration(),
+      decoration: KiraDecorations.panel(color: KiraColors.sidebar),
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
@@ -200,14 +214,14 @@ class _OptionRail extends StatelessWidget {
           children: [
             _BackButton(onPressed: onBack),
             const SizedBox(height: 28),
-            const Divider(color: KiraColors.line, height: 1),
+            const Divider(color: KiraColors.borderSubtle, height: 1),
             const SizedBox(height: 24),
             Text(
               title,
               style: const TextStyle(
                 color: KiraColors.muted,
                 fontSize: 18,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 14),
@@ -249,7 +263,7 @@ class _CategoryRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: _panelDecoration(),
+      decoration: KiraDecorations.panel(color: KiraColors.sidebar),
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
@@ -296,18 +310,16 @@ class _RailOption extends StatelessWidget {
       height: 64,
       child: FilledButton(
         onPressed: onTap,
-        style: FilledButton.styleFrom(
+        style: KiraButtonStyles.console(
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          backgroundColor:
-              active ? const Color(0xff1d2e4b) : Colors.transparent,
-          foregroundColor: active ? const Color(0xff77a7ff) : KiraColors.cream,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: active ? const Color(0xff4777c6) : Colors.transparent,
-            ),
-          ),
+          background: active ? KiraColors.blueSoft : Colors.transparent,
+          hoverBackground:
+              active ? const Color(0x30528ae6) : KiraColors.surface2,
+          foreground: active ? const Color(0xff8cb8ff) : KiraColors.textSecondary,
+          borderColor: active ? KiraColors.blueBorder : Colors.transparent,
+          hoverBorderColor: active ? KiraColors.blue : KiraColors.borderSubtle,
+          radius: KiraRadii.md,
         ),
         child: Text(
           label,
@@ -315,7 +327,7 @@ class _RailOption extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontSize: 22,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -340,17 +352,17 @@ class _CategoryOption extends StatelessWidget {
       height: 92,
       child: FilledButton(
         onPressed: onTap,
-        style: FilledButton.styleFrom(
+        style: KiraButtonStyles.console(
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          backgroundColor: active ? KiraColors.surface3 : KiraColors.surface,
-          foregroundColor: KiraColors.cream,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: active ? KiraColors.lineStrong : KiraColors.line,
-            ),
-          ),
+          background: active ? KiraColors.pinkSoft : KiraColors.surface2,
+          hoverBackground:
+              active ? const Color(0x30c95d8a) : KiraColors.surfaceHover,
+          foreground: KiraColors.cream,
+          borderColor:
+              active ? KiraColors.pinkBorder : KiraColors.borderSubtle,
+          hoverBorderColor: active ? KiraColors.pink : KiraColors.lineStrong,
+          radius: KiraRadii.md,
         ),
         child: Row(
           children: [
@@ -358,11 +370,22 @@ class _CategoryOption extends StatelessWidget {
               width: 54,
               height: 54,
               decoration: BoxDecoration(
-                color: const Color(0x1fffffff),
-                borderRadius: BorderRadius.circular(10),
+                color: active
+                    ? const Color(0x33c95d8a)
+                    : const Color(0x0fffffff),
+                borderRadius: BorderRadius.circular(KiraRadii.md),
+                border: Border.all(
+                  color: active
+                      ? KiraColors.pinkBorder
+                      : KiraColors.borderSubtle,
+                ),
               ),
-              child:
-                  Icon(_categoryIcon(category.name), color: KiraColors.cream),
+              child: Icon(
+                _categoryIcon(category.name),
+                color: active
+                    ? const Color(0xfff3a6c5)
+                    : KiraColors.textSecondary,
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -385,9 +408,9 @@ class _CategoryOption extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: KiraColors.muted,
+                      color: KiraColors.textSecondary,
                       fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ],

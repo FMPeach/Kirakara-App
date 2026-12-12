@@ -14,9 +14,9 @@ class _KiraDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: const Color(0xff17181c),
+      backgroundColor: KiraColors.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(KiraRadii.lg),
         side: const BorderSide(color: KiraColors.lineStrong),
       ),
       child: ConstrainedBox(
@@ -113,7 +113,10 @@ class _QueueItemRow extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: isCurrent ? KiraColors.teal : KiraColors.surface2,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(KiraRadii.md),
+              border: isCurrent
+                  ? null
+                  : Border.all(color: KiraColors.borderSubtle),
             ),
             child: isCurrent
                 ? Container(
@@ -130,6 +133,7 @@ class _QueueItemRow extends StatelessWidget {
                       color: KiraColors.amber,
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
           ),
@@ -145,10 +149,10 @@ class _QueueItemRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: isCurrent
-                        ? KiraColors.cream.withValues(alpha: 0.72)
+                        ? KiraColors.textSecondary
                         : KiraColors.cream,
                     fontSize: 16,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -159,7 +163,7 @@ class _QueueItemRow extends StatelessWidget {
                   style: const TextStyle(
                     color: KiraColors.muted,
                     fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -179,9 +183,9 @@ class _QueueItemRow extends StatelessWidget {
                   height: 24,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   decoration: BoxDecoration(
-                    color: const Color(0x2422c59b),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: const Color(0x4722c59b)),
+                    color: KiraColors.tealSoft,
+                    borderRadius: BorderRadius.circular(KiraRadii.sm),
+                    border: Border.all(color: KiraColors.tealBorder),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
@@ -193,7 +197,7 @@ class _QueueItemRow extends StatelessWidget {
                         style: TextStyle(
                           color: KiraColors.teal,
                           fontSize: 12,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
@@ -251,12 +255,13 @@ class _HistoryAddButton extends StatelessWidget {
       child: TextButton(
         onPressed: onTap,
         style: TextButton.styleFrom(
-          foregroundColor: KiraColors.red,
-          backgroundColor: KiraColors.red.withValues(alpha: 0.1),
+          foregroundColor: const Color(0xfff1837e),
+          backgroundColor: KiraColors.accentSoft,
           padding: EdgeInsets.zero,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          side: BorderSide(color: KiraColors.red.withValues(alpha: 0.25)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(KiraRadii.md),
+          ),
+          side: const BorderSide(color: KiraColors.accentBorder),
         ),
         child: const Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -264,7 +269,7 @@ class _HistoryAddButton extends StatelessWidget {
             Icon(Icons.add, size: 17),
             SizedBox(width: 4),
             Text('点歌',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           ],
         ),
       ),
@@ -404,13 +409,13 @@ class _QueueRetryButton extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(KiraRadii.md),
           child: Container(
             height: 38,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: KiraColors.surface2,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(KiraRadii.md),
               border: Border.all(color: KiraColors.lineStrong),
             ),
             child: const Row(
@@ -423,7 +428,7 @@ class _QueueRetryButton extends StatelessWidget {
                   style: TextStyle(
                     color: KiraColors.cream,
                     fontSize: 13,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -456,14 +461,14 @@ class _QueueIconButton extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(KiraRadii.md),
           child: Container(
             width: 38,
             height: 38,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: KiraColors.surface2,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(KiraRadii.md),
               border: Border.all(color: KiraColors.line),
             ),
             child: Icon(icon, size: 18, color: color),
@@ -472,12 +477,4 @@ class _QueueIconButton extends StatelessWidget {
       ),
     );
   }
-}
-
-BoxDecoration _surfaceDecoration({Color color = KiraColors.surface}) {
-  return BoxDecoration(
-    color: color,
-    borderRadius: BorderRadius.circular(10),
-    border: Border.all(color: KiraColors.line),
-  );
 }

@@ -84,34 +84,38 @@ class KaraokeInputPanel extends StatelessWidget {
         child: Column(
           children: [
             Container(
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                color: const Color(0x0EFFFFFF),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0x14FFFFFF)),
+              padding: const EdgeInsets.all(4),
+              decoration: KiraDecorations.recessed(
+                color: KiraColors.bg,
+                borderColor: KiraColors.borderSubtle,
+                radius: KiraRadii.md,
               ),
               child: Row(
                 children: [
                   for (final tab in tabs)
                     Expanded(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
                         child: Material(
                           color: activeTab == tab
                               ? KiraColors.red
                               : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(KiraRadii.sm),
                           child: InkWell(
                             onTap: () => onTab(tab),
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(KiraRadii.sm),
+                            hoverColor: activeTab == tab
+                                ? null
+                                : KiraColors.surface2,
                             child: Container(
-                              height: 50,
+                              height: 48,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius:
+                                    BorderRadius.circular(KiraRadii.sm),
                                 border: Border.all(
                                   color: activeTab == tab
-                                      ? const Color(0x38FFFFFF)
+                                      ? const Color(0x2eFFFFFF)
                                       : Colors.transparent,
                                 ),
                               ),
@@ -120,9 +124,9 @@ class KaraokeInputPanel extends StatelessWidget {
                                 style: TextStyle(
                                   color: activeTab == tab
                                       ? Colors.white
-                                      : const Color(0xC7FFFFFF),
+                                      : KiraColors.textSecondary,
                                   fontSize: 19,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
@@ -135,7 +139,7 @@ class KaraokeInputPanel extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             SizedBox(
-              height: 60,
+              height: 58,
               child: TextField(
                 controller: controller,
                 focusNode: searchFocusNode,
@@ -143,31 +147,32 @@ class KaraokeInputPanel extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: placeholder,
                   hintStyle: const TextStyle(
-                    color: Color(0x8effffff),
-                    fontWeight: FontWeight.w700,
+                    color: KiraColors.muted,
+                    fontWeight: FontWeight.w500,
                   ),
                   prefixIcon:
-                      const Icon(Icons.search, color: Color(0xccffffff)),
+                      const Icon(Icons.search, color: KiraColors.muted),
                   filled: true,
-                  fillColor: const Color(0x18ffffff),
+                  fillColor: KiraColors.bg,
                   contentPadding: EdgeInsets.zero,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(KiraRadii.md),
                     borderSide: const BorderSide(color: KiraColors.line),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(KiraRadii.md),
                     borderSide: const BorderSide(color: KiraColors.line),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: KiraColors.lineStrong),
+                    borderRadius: BorderRadius.circular(KiraRadii.md),
+                    borderSide:
+                        const BorderSide(color: KiraColors.accentBorder),
                   ),
                 ),
                 style: const TextStyle(
                   color: KiraColors.cream,
                   fontSize: 20,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
@@ -215,7 +220,7 @@ class KaraokeInputPanel extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.only(top: 12),
               decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: KiraColors.line)),
+                border: Border(top: BorderSide(color: KiraColors.borderSubtle)),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -224,19 +229,28 @@ class KaraokeInputPanel extends StatelessWidget {
                     AnimatedBuilder(
                       animation: imeController,
                       builder: (context, _) {
+                        final selected = imeController.mode == mode;
                         return TextButton(
                           onPressed: () => imeController.setMode(mode),
                           style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            foregroundColor: imeController.mode == mode
-                                ? KiraColors.amber
-                                : KiraColors.muted,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            backgroundColor: selected
+                                ? KiraColors.amberSoft
+                                : Colors.transparent,
+                            foregroundColor:
+                                selected ? KiraColors.amber : KiraColors.muted,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(KiraRadii.sm),
+                            ),
                           ),
                           child: Text(
                             mode.label,
                             style: const TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         );
@@ -263,10 +277,4 @@ class KaraokeInputPanel extends StatelessWidget {
   }
 }
 
-BoxDecoration _panelDecoration() {
-  return BoxDecoration(
-    color: KiraColors.surface,
-    borderRadius: BorderRadius.circular(10),
-    border: Border.all(color: KiraColors.line),
-  );
-}
+BoxDecoration _panelDecoration() => KiraDecorations.panel();

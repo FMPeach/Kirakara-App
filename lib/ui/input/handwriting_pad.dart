@@ -39,10 +39,10 @@ class _HandwritingPadState extends State<HandwritingPad> {
     return SizedBox(
       height: 376,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: KiraColors.surface2,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0x1affffff)),
+        decoration: KiraDecorations.recessed(
+          color: KiraColors.bg,
+          borderColor: KiraColors.line,
+          radius: KiraRadii.md,
         ),
         child: Column(
           children: [
@@ -181,16 +181,17 @@ class _PadAction extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(KiraRadii.md),
+        hoverColor: KiraColors.surfaceHover,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 86),
           child: Ink(
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
-              color: KiraColors.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: const Color(0x24ffffff)),
+              color: KiraColors.surface2,
+              borderRadius: BorderRadius.circular(KiraRadii.md),
+              border: Border.all(color: KiraColors.line),
             ),
             child: Center(
               child: Text(
@@ -198,7 +199,7 @@ class _PadAction extends StatelessWidget {
                 style: TextStyle(
                   color: foreground,
                   fontSize: 15,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
