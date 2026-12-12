@@ -57,7 +57,7 @@ class _TopBar extends StatelessWidget {
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-              color: KiraColors.surface2,
+              color: Colors.white,
               borderRadius: BorderRadius.circular(KiraRadii.md),
               border: Border.all(color: KiraColors.lineStrong),
             ),
