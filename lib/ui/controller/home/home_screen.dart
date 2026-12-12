@@ -36,7 +36,6 @@ class _LeftPane extends StatelessWidget {
               child: Container(
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  color: KiraColors.bgOuter,
                   borderRadius: BorderRadius.circular(KiraRadii.lg),
                 ),
                 foregroundDecoration: BoxDecoration(
@@ -58,11 +57,11 @@ class _LeftPane extends StatelessWidget {
                                     onPressed: playbackService.play,
                                     style: FilledButton.styleFrom(
                                       backgroundColor:
-                                          const Color(0xe016181e),
+                                          const Color(0xeb1d2028),
                                       foregroundColor: KiraColors.cream,
                                       shape: const CircleBorder(
                                         side: BorderSide(
-                                          color: KiraColors.lineStrong,
+                                          color: Color(0x3dffffff),
                                         ),
                                       ),
                                       fixedSize: const Size(116, 116),
@@ -147,6 +146,7 @@ class _LeftPane extends StatelessWidget {
                           children: [
                             SquareIconButton(
                               icon: Icons.remove,
+                              background: KiraColors.surface2,
                               onPressed: () => playbackService.transposeBy(-1),
                             ),
                             Expanded(
@@ -165,6 +165,7 @@ class _LeftPane extends StatelessWidget {
                             ),
                             SquareIconButton(
                               icon: Icons.add,
+                              background: KiraColors.surface2,
                               onPressed: () => playbackService.transposeBy(1),
                             ),
                           ],
@@ -338,14 +339,6 @@ class _MenuCard extends StatelessWidget {
         child: Ink(
           decoration: BoxDecoration(
             color: KiraColors.surface,
-            gradient: RadialGradient(
-              center: const Alignment(-0.85, 0),
-              radius: 1.15,
-              colors: [
-                accentColor.withValues(alpha: primaryCard ? 0.12 : 0.09),
-                Colors.transparent,
-              ],
-            ),
             borderRadius: BorderRadius.circular(KiraRadii.lg),
             border: Border.all(
               color: primaryCard
@@ -357,6 +350,29 @@ class _MenuCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(KiraRadii.lg),
+                    gradient: RadialGradient(
+                      center: const Alignment(-0.95, 0),
+                      radius: 1.05,
+                      stops: const [0.0, 0.65],
+                      colors: [
+                        accentColor.withValues(alpha: primaryCard ? 0.11 : 0.08),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const Positioned(
+                left: KiraRadii.lg,
+                right: KiraRadii.lg,
+                top: 0,
+                height: 1,
+                child: ColoredBox(color: KiraColors.highlightTop),
+              ),
               Positioned(
                 left: 0,
                 top: 14,
@@ -482,16 +498,6 @@ class _SmallMenuCard extends StatelessWidget {
         child: Ink(
           decoration: BoxDecoration(
             color: KiraColors.surface,
-            gradient: RadialGradient(
-              center: compact
-                  ? const Alignment(0, -0.85)
-                  : const Alignment(-0.85, 0),
-              radius: 1.15,
-              colors: [
-                accentColor.withValues(alpha: 0.10),
-                Colors.transparent,
-              ],
-            ),
             borderRadius: BorderRadius.circular(KiraRadii.lg),
             border: Border.all(color: KiraColors.line),
             boxShadow: KiraShadows.panel,
@@ -499,6 +505,31 @@ class _SmallMenuCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(KiraRadii.lg),
+                    gradient: RadialGradient(
+                      center: compact
+                          ? const Alignment(0, -0.95)
+                          : const Alignment(-0.95, 0),
+                      radius: 1.05,
+                      stops: const [0.0, 0.70],
+                      colors: [
+                        accentColor.withValues(alpha: 0.09),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const Positioned(
+                left: KiraRadii.lg,
+                right: KiraRadii.lg,
+                top: 0,
+                height: 1,
+                child: ColoredBox(color: KiraColors.highlightTop),
+              ),
               if (compact)
                 Positioned(
                   top: 0,
@@ -623,21 +654,21 @@ class _CoverPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Color(song?.coverColor ?? 0xffdd3e38);
+    final color = Color(song?.coverColor ?? 0xffd9463e);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            color.withValues(alpha: 0.9),
-            KiraColors.amber.withValues(alpha: 0.5),
+            Color.lerp(KiraColors.surface2, color, 0.22)!,
+            Color.lerp(KiraColors.surface2, KiraColors.amber, 0.16)!,
           ],
         ),
       ),
       child: const Icon(
         Icons.music_note,
-        color: KiraColors.cream,
+        color: KiraColors.textSecondary,
       ),
     );
   }

@@ -18,8 +18,8 @@ class PreviewInfoOverlay extends StatelessWidget {
   });
 
   static const cardWidth = 180.0;
-  static const _background = Color(0xe60e1014);
-  static const _border = Color(0x1cffffff);
+  static const _background = Color(0xf012151c);
+  static const _border = Color(0x28ffffff);
   static const _foreground = Color(0xfff2efe9);
 
   final SettingsService settingsService;

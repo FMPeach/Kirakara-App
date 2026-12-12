@@ -30,9 +30,9 @@ class KtvIconButton extends StatelessWidget {
           )
         : KiraButtonStyles.console(
             background:
-                isTealAccent ? const Color(0xff182224) : KiraColors.surface2,
+                isTealAccent ? const Color(0xff1b272a) : KiraColors.surface2,
             hoverBackground:
-                isTealAccent ? const Color(0xff1d2b2d) : KiraColors.surfaceHover,
+                isTealAccent ? const Color(0xff213034) : KiraColors.surfaceHover,
             foreground: foregroundColor ?? KiraColors.cream,
             borderColor:
                 isTealAccent ? KiraColors.tealBorder : KiraColors.line,
@@ -85,11 +85,13 @@ class SquareIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.size = 58,
+    this.background = KiraColors.surface3,
   });
 
   final IconData icon;
   final VoidCallback? onPressed;
   final double size;
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +101,7 @@ class SquareIconButton extends StatelessWidget {
         onPressed: onPressed,
         icon: Icon(icon, size: size * 0.50),
         style: KiraButtonStyles.console(
-          background: KiraColors.surface3,
+          background: background,
           foreground: KiraColors.textSecondary,
           radius: KiraRadii.md,
           padding: EdgeInsets.zero,

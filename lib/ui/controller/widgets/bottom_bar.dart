@@ -71,11 +71,19 @@ class _BottomBar extends StatelessWidget {
                       border: Border.all(color: KiraColors.borderSubtle),
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: LinearProgressIndicator(
-                      minHeight: 10,
-                      value: state.volume / 100,
-                      color: KiraColors.amber,
-                      backgroundColor: Colors.transparent,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: (state.volume / 100).clamp(0.0, 1.0),
+                        heightFactor: 1,
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [KiraColors.teal, KiraColors.amber],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

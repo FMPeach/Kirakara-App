@@ -103,14 +103,8 @@ abstract final class KiraDecorations {
     double radius = KiraRadii.lg,
     bool shadow = true,
   }) {
-    final topTint = Color.lerp(color, Colors.white, 0.03) ?? color;
     return BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        stops: const [0.0, 0.08, 1.0],
-        colors: [topTint, color, color],
-      ),
+      color: color,
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(color: borderColor),
       boxShadow: shadow ? KiraShadows.panel : null,

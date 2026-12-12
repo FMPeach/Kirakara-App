@@ -77,15 +77,14 @@ class _ResultHero extends StatelessWidget {
     return Container(
       height: 116,
       padding: const EdgeInsets.symmetric(horizontal: 30),
-      decoration: const BoxDecoration(
-        color: KiraColors.surface2,
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            Color(0x24c95d8a),
-            Color(0x14528ae6),
+            Color.lerp(KiraColors.surface2, KiraColors.pink, 0.14)!,
+            Color.lerp(KiraColors.surface2, KiraColors.blue, 0.08)!,
           ],
         ),
-        border: Border(bottom: BorderSide(color: KiraColors.line)),
+        border: const Border(bottom: BorderSide(color: KiraColors.line)),
       ),
       child: Row(
         children: [

@@ -578,7 +578,7 @@ class _TopSearchEntry extends StatelessWidget {
           background: KiraColors.bg,
           hoverBackground: KiraColors.surface,
           pressedBackground: KiraColors.bg,
-          foreground: KiraColors.muted,
+          foreground: const Color(0xff96948e),
           borderColor: KiraColors.line,
           hoverBorderColor: KiraColors.lineStrong,
           radius: KiraRadii.md,
