@@ -15,6 +15,7 @@ class PreviewInfoOverlay extends StatelessWidget {
     required this.qrImages,
     required this.onQrTap,
     required this.time,
+    this.showTime = true,
   });
 
   static const cardWidth = 180.0;
@@ -26,6 +27,7 @@ class PreviewInfoOverlay extends StatelessWidget {
   final PhoneOrderQrService qrImages;
   final VoidCallback onQrTap;
   final ValueListenable<PreviewTimeValue> time;
+  final bool showTime;
 
   @override
   Widget build(BuildContext context) => Positioned(
@@ -36,24 +38,26 @@ class PreviewInfoOverlay extends StatelessWidget {
           listenable: settingsService,
           builder: (context, _) {
             final options = settingsService.previewOverlay;
-            if (!options.timeEnabled && !options.qrEnabled) {
+            final displayTime = showTime && options.timeEnabled;
+            final displayQr = options.qrEnabled;
+            if (!displayTime && !displayQr) {
               return const SizedBox.shrink();
             }
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (options.timeEnabled)
+                if (displayTime)
                   RepaintBoundary(
                     key: const ValueKey('preview-time-boundary'),
                     child: _PreviewTimeCard(time: time),
                   ),
-                if (options.qrEnabled)
+                if (displayQr)
                   _PreviewQrSlot(
                     key: const ValueKey('preview-qr-slot'),
                     qrImages: qrImages,
                     onTap: onQrTap,
-                    gap: options.timeEnabled,
+                    gap: displayTime,
                   ),
               ],
             );

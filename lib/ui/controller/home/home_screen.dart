@@ -46,7 +46,13 @@ class _LeftPane extends StatelessWidget {
                   child: AspectRatio(
                     aspectRatio: 16 / 9,
                     child: castActive
-                        ? _CastStagePlaceholder(castService: castService)
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _CastStagePlaceholder(castService: castService),
+                              previewInfo,
+                            ],
+                          )
                         : StagePreviewHost(
                             playbackService: playbackService,
                             stageRenderer: stageRenderer,
@@ -72,7 +78,7 @@ class _LeftPane extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                              if (!castService.isEnabled) previewInfo,
+                              previewInfo,
                             ],
                           ),
                   ),

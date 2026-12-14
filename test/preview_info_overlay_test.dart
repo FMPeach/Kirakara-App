@@ -59,15 +59,14 @@ void main() {
               height: 360,
               child: Stack(
                 children: [
-                  if (casting)
-                    const Text('Cast')
-                  else
-                    PreviewInfoOverlay(
-                      settingsService: settings,
-                      qrImages: qrImages,
-                      onQrTap: () => taps++,
-                      time: time,
-                    ),
+                  if (casting) const Text('Cast'),
+                  PreviewInfoOverlay(
+                    settingsService: settings,
+                    qrImages: qrImages,
+                    onQrTap: () => taps++,
+                    time: time,
+                    showTime: !casting,
+                  ),
                 ],
               ),
             ),
@@ -110,19 +109,40 @@ void main() {
     expect(qrImages.listeners, 0);
   });
 
-  testWidgets('Cast removes preview cards and listeners regardless of switches',
+  testWidgets(
+      'Cast hides time card and listener while keeping QR controlled by switch',
       (tester) async {
     await qrImages.updateEndpoint(endpoint);
     await tester.pumpWidget(host());
     expect(qrImages.listeners, 1);
+    final qrTopWithoutTime =
+        tester.getTopLeft(find.byKey(const ValueKey('preview-qr-card'))).dy;
+    final initialImageElement = tester.element(find.byType(Image));
+    await tester.pumpWidget(host(casting: true));
+    expect(
+      identical(tester.element(find.byType(Image)), initialImageElement),
+      isTrue,
+    );
     for (final showTime in [false, true]) {
-      for (final qr in [false, true]) {
+      for (final qr in [true, false]) {
         await settings.setPreviewOverlay(
             PreviewOverlayOptions(timeEnabled: showTime, qrEnabled: qr));
         await tester.pumpWidget(host(casting: true));
-        expect(find.byType(PreviewInfoOverlay), findsNothing);
-        expect(qrImages.listeners, 0);
+        expect(find.byKey(const ValueKey('preview-time-card')), findsNothing);
         expect(time.listeners, 0);
+        if (qr) {
+          expect(find.byKey(const ValueKey('preview-qr-card')), findsOneWidget);
+          expect(qrImages.listeners, 1);
+          expect(
+            tester
+                .getTopLeft(find.byKey(const ValueKey('preview-qr-card')))
+                .dy,
+            qrTopWithoutTime,
+          );
+        } else {
+          expect(find.byKey(const ValueKey('preview-qr-card')), findsNothing);
+          expect(qrImages.listeners, 0);
+        }
         time.sample(
           itemId: 'cast-song',
           loaded: true,

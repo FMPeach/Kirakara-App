@@ -188,6 +188,9 @@ class _ControllerScreenState extends State<ControllerScreen> {
                                     onQrTap: _showQrDialog,
                                     time:
                                         widget.kirakaraShowService.previewTime,
+                                    showTime: !widget.castService.isEnabled &&
+                                        widget.castService.state ==
+                                            CastState.idle,
                                   ),
                                 ),
                               ),
