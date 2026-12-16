@@ -28,6 +28,8 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用于发现局域网内的投屏设备、传输舞台音视频和接收手机点歌。</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

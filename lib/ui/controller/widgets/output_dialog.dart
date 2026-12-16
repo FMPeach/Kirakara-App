@@ -245,7 +245,8 @@ class _OutputDialogState extends State<_OutputDialog> {
                 icon: const Icon(Icons.add_link),
                 label: const Text('手动添加 DLNA 设备'),
               ),
-              ChunKHelperButton(enabled: !_busy && !connecting),
+              if (Platform.isWindows)
+                ChunKHelperButton(enabled: !_busy && !connecting),
             ],
           ),
         ),
