@@ -1,0 +1,3 @@
+PRODUCT_NAME = kirakara_app
+PRODUCT_BUNDLE_IDENTIFIER = com.kirakara.kirakaraApp
+PRODUCT_COPYRIGHT = Copyright © 2026 Project Kirakara. All rights reserved.

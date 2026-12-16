@@ -535,10 +535,6 @@ class _MediaIoWorkerRuntime {
         return;
       }
       final partFile = File('${asset.localPath}.part');
-      if (!await partFile.exists()) {
-        await request.response.close();
-        return;
-      }
       final result = await _writeProgressiveRange(
         response: request.response,
         source: partFile,
@@ -620,7 +616,9 @@ class _MediaIoWorkerRuntime {
   ) async {
     if (await File(asset.localPath).exists()) return false;
     final part = File('${asset.localPath}.part');
-    final available = await part.exists() ? await part.length() : 0;
+    final stat = await part.stat();
+    final available = stat.type == FileSystemEntityType.file ? stat.size : 0;
+    if (available == 0 && await File(asset.localPath).exists()) return false;
     const maxWaitAheadBytes = 512 * 1024;
     return rangeStart > available + maxWaitAheadBytes;
   }
@@ -668,7 +666,12 @@ class _MediaIoWorkerRuntime {
     required int start,
     required int end,
   }) async {
-    final raf = await source.open();
+    RandomAccessFile raf;
+    try {
+      raf = await source.open();
+    } on FileSystemException {
+      raf = await File(localPath).open();
+    }
     var flushes = 0;
     var bytes = 0;
     try {
@@ -679,7 +682,7 @@ class _MediaIoWorkerRuntime {
       const chunkSize = 256 * 1024;
       const noGrowthTimeout = Duration(seconds: 5);
       while (remaining > 0) {
-        final currentLen = await source.length();
+        final currentLen = await raf.length();
         final available = (currentLen - readPosition).clamp(0, remaining);
         if (available <= 0) {
           final producerActive =
@@ -713,6 +716,7 @@ class _MediaIoWorkerRuntime {
 
   String _contentTypeFor(String url) {
     final path = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
+    if (Platform.isMacOS && path.endsWith('.m4s')) return 'video/mp4';
     if (path.endsWith('.mp4')) return 'video/mp4';
     if (path.endsWith('.m4v')) return 'video/x-m4v';
     if (path.endsWith('.webm')) return 'video/webm';

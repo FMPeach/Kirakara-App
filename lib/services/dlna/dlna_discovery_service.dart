@@ -342,6 +342,8 @@ class DlnaDiscoveryService {
                   preferredInterface: discoveryInterface,
                 );
               }
+            }, onError: (Object error) {
+              _logger('[dlna-discovery] M-SEARCH socket error=$error');
             }),
           );
         } catch (error) {

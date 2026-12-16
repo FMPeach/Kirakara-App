@@ -19,7 +19,7 @@ class KirakaraStageRenderer
             stageTextureController ?? StageTextureController() {
     _stageTextureController.onPreviewSurfaceInvalidated =
         _handleNativePreviewSurfaceInvalidation;
-    _windowsStage = _KirakaraGpuStageWidget(
+    _nativeStage = _KirakaraGpuStageWidget(
       showService: _showService,
       textureController: _stageTextureController,
       previewRepaint: _previewRepaint,
@@ -30,7 +30,7 @@ class KirakaraStageRenderer
   final StageTextureController _stageTextureController;
   final _StagePreviewRepaintSignal _previewRepaint =
       _StagePreviewRepaintSignal();
-  late final Widget _windowsStage;
+  late final Widget _nativeStage;
 
   @override
   Future<void> invalidatePreviewComposition() async {
@@ -51,14 +51,14 @@ class KirakaraStageRenderer
     required MediaFrame mediaFrame,
     required RenderPreset preset,
   }) {
-    if (Platform.isWindows) {
+    if (Platform.isWindows || Platform.isMacOS) {
       // Show and the patched Windows compositor own the Stage contents once
       // attached. Do not cover that native Visual from transient Flutter
       // playback/loading state: doing so hides Show's retained transition
       // frame even though the physical Stage continues presenting normally.
       // The widget itself is black before attachment, while the compositor
       // supplies an opaque-black placeholder before the first native frame.
-      return _windowsStage;
+      return _nativeStage;
     }
     return ColoredBox(color: mediaFrame.backgroundColor);
   }
@@ -94,7 +94,7 @@ class _KirakaraGpuStageWidgetState extends State<_KirakaraGpuStageWidget> {
       widget.showService.nativeHandleAddress,
     );
     if (!mounted) {
-      await widget.textureController.setActive(false);
+      await _releaseTexture();
       return;
     }
     if (attachment == null) return;
@@ -109,9 +109,13 @@ class _KirakaraGpuStageWidgetState extends State<_KirakaraGpuStageWidget> {
     await widget.textureController.setActive(true);
   }
 
+  Future<void> _releaseTexture() => Platform.isMacOS
+      ? widget.textureController.detach()
+      : widget.textureController.setActive(false);
+
   @override
   void dispose() {
-    unawaited(widget.textureController.setActive(false));
+    unawaited(_releaseTexture());
     super.dispose();
   }
 

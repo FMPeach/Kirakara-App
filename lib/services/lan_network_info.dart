@@ -8,7 +8,7 @@ class LanNetworkInfo {
   final bool wifi;
 
   static Future<LanNetworkInfo?> read(String address) async {
-    if (!Platform.isWindows) return null;
+    if (!Platform.isWindows && !Platform.isMacOS) return null;
     try {
       final value = await const MethodChannel('kirakara/window')
           .invokeMapMethod<String, Object?>('getLanNetworkInfo', address);

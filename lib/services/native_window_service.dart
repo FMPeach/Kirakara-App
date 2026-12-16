@@ -28,7 +28,7 @@ class NativeWindowService {
   }
 
   Future<List<Map<String, Object?>>> getDisplays() async {
-    if (!Platform.isWindows) return const [];
+    if (!Platform.isWindows && !Platform.isMacOS) return const [];
     final raw = await channel.invokeMethod<List<Object?>>('getDisplays');
     if (raw == null) return const [];
     return raw
@@ -40,12 +40,12 @@ class NativeWindowService {
   }
 
   Future<bool> isControllerFullscreen() async {
-    if (!Platform.isWindows) return false;
+    if (!Platform.isWindows && !Platform.isMacOS) return false;
     return await channel.invokeMethod<bool>('isControllerFullscreen') ?? false;
   }
 
   Future<bool> setControllerFullscreen(bool fullscreen) async {
-    if (!Platform.isWindows) return false;
+    if (!Platform.isWindows && !Platform.isMacOS) return false;
     return await channel.invokeMethod<bool>(
           'setControllerFullscreen',
           fullscreen,
