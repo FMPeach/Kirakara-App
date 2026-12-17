@@ -410,6 +410,10 @@ class PlaybackAssetCache extends ChangeNotifier {
   /// 的文件系统瓶颈和缓冲不足问题。
   String? playbackPathFor(MediaAsset asset) {
     if (asset.type == MediaAssetType.video) {
+      if (Platform.isAndroid) {
+        final file = existingLocalPathFor(asset);
+        if (file != null) return file;
+      }
       final streamUrl = _localStreamUrlFor(asset);
       if (streamUrl != null) return streamUrl;
       return _remoteUrlFor(asset);

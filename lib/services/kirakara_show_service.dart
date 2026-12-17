@@ -637,11 +637,34 @@ class KirakaraShowService extends ChangeNotifier {
     }
 
     try {
-      var loaded = await loadVideo(videoPath);
       final cache = _assetCache;
       final song = _playbackService.state.currentSong;
+      var path = videoPath;
+      if (Platform.isAndroid &&
+          _isHttpPath(path) &&
+          cache != null &&
+          song != null) {
+        // A prepared slot may still carry a now obsolete loopback URL.
+        // Only the App knows the trusted cache path, total length and whether
+        // the audio is already local. Muxed audio waits for a complete file.
+        path = '';
+        for (final asset in song.assets) {
+          if (asset.type != MediaAssetType.video) continue;
+          final length = cache.cachedLengthHint(asset);
+          final local = cache.existingLocalPathFor(asset);
+          if (local != null) {
+            path = local;
+          } else if (length != null &&
+              length > 0 &&
+              (vocalPath != null || accompanimentPath != null)) {
+            path = 'growing:$length:${cache.cachePathForAsset(asset)}';
+          }
+          break;
+        }
+      }
+      var loaded = path.isNotEmpty && await loadVideo(path);
       if (!loaded &&
-          Platform.isMacOS &&
+          (Platform.isMacOS || Platform.isAndroid) &&
           _isHttpPath(videoPath) &&
           generation == _prepareGeneration &&
           _started &&
