@@ -15,6 +15,7 @@ internal object NativeStage {
     external fun abi(): Int
     external fun instance(): Long
     external fun surface(host: Long, target: Surface?, generation: Long): Boolean
+    external fun retire(host: Long)
     val serial = AtomicLong()
 }
 
@@ -36,6 +37,7 @@ internal class VideoInput(name: Int) {
 internal class StageTexture(private val registry: TextureRegistry) : MethodChannel.MethodCallHandler {
     private var producer: TextureRegistry.SurfaceProducer? = null
     private var host = 0L
+    private var lastHost = 0L
     private var lease = 0L
     private var active = true
     private var available = false
@@ -69,6 +71,7 @@ internal class StageTexture(private val registry: TextureRegistry) : MethodChann
         if (host == id && producer != null) return producer!!.id()
         detach()
         host = id
+        lastHost = id
         active = true
         val next = registry.createSurfaceProducer()
         producer = next
@@ -92,6 +95,12 @@ internal class StageTexture(private val registry: TextureRegistry) : MethodChann
             error("Show could not attach the preview surface")
         }
         return next.id()
+    }
+
+    fun close() {
+        detach()
+        if (lastHost != 0L) NativeStage.retire(lastHost)
+        lastHost = 0L
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {

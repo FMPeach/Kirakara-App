@@ -51,7 +51,7 @@ class KirakaraStageRenderer
     required MediaFrame mediaFrame,
     required RenderPreset preset,
   }) {
-    if (Platform.isWindows || Platform.isMacOS) {
+    if (Platform.isWindows || Platform.isMacOS || Platform.isAndroid) {
       // Show and the patched Windows compositor own the Stage contents once
       // attached. Do not cover that native Visual from transient Flutter
       // playback/loading state: doing so hides Show's retained transition
@@ -109,7 +109,7 @@ class _KirakaraGpuStageWidgetState extends State<_KirakaraGpuStageWidget> {
     await widget.textureController.setActive(true);
   }
 
-  Future<void> _releaseTexture() => Platform.isMacOS
+  Future<void> _releaseTexture() => Platform.isMacOS || Platform.isAndroid
       ? widget.textureController.detach()
       : widget.textureController.setActive(false);
 
@@ -135,7 +135,7 @@ class _KirakaraGpuStageWidgetState extends State<_KirakaraGpuStageWidget> {
       color: Colors.black,
       child: Texture(
         textureId: attachment.textureId!,
-        filterQuality: FilterQuality.high,
+        filterQuality: Platform.isAndroid ? FilterQuality.low : FilterQuality.high,
       ),
     );
   }

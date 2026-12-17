@@ -20,7 +20,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         channel?.setMethodCallHandler(null)
         channel = null
-        stage?.detach()
+        stage?.close()
         stage = null
         super.cleanUpFlutterEngine(flutterEngine)
     }

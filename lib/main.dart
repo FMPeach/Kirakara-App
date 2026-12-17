@@ -5,11 +5,12 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'app/kirakara_app.dart';
+import 'services/kirakara_show_ffi.dart';
 import 'services/settings_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final exeDir = Platform.isMacOS
+  final exeDir = Platform.isMacOS || Platform.isAndroid
       ? (await getApplicationSupportDirectory()).path
       : p.dirname(Platform.resolvedExecutable);
   // 便携版：数据库与设置统一放到 exe 旁 settings/ 目录。
@@ -53,8 +54,28 @@ Future<void> main() async {
   }
   final smokeLanLoopback = (Platform.isWindows || Platform.isMacOS) &&
       Platform.environment['KIRAKARA_SMOKE_LAN_LOOPBACK'] == '1';
+  KirakaraShowFFI? androidShow;
+  if (Platform.isAndroid) {
+    try {
+      androidShow = await KirakaraShowFFI.openAndroid();
+    } catch (error) {
+      debugPrint('Android Show initialization failed: $error');
+      runApp(const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: FilledButton(
+              onPressed: main,
+              child: Text('播放引擎启动失败，点击重试'),
+            ),
+          ),
+        ),
+      ));
+      return;
+    }
+  }
   runApp(
     KirakaraApp(
+      androidShow: androidShow,
       databasePath: p.join(settingsDir, 'kirakara_index.db'),
       cacheDirectoryPath: cacheDirectory,
       settingsFilePath: settingsFilePath,

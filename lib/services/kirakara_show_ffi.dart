@@ -3,8 +3,12 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../domain/stage_overlay_state.dart';
+import 'android_stage_library.dart';
 import 'audience_hud_ffi.dart';
 
 final class ShowHostStageOverlayAssetNative extends Struct {
@@ -191,6 +195,7 @@ final class _ShowLoadJob {
     required this.accompanimentPath,
     required this.clockMode,
     required this.transitionMode,
+    this.androidInstance,
   });
 
   final String dllPath;
@@ -201,6 +206,7 @@ final class _ShowLoadJob {
   final String accompanimentPath;
   final int clockMode;
   final int transitionMode;
+  final int? androidInstance;
 }
 
 bool _invokeSynchronousShowLoad(_ShowLoadJob job) {
@@ -211,6 +217,12 @@ bool _invokeSynchronousShowLoad(_ShowLoadJob job) {
   final vocal = job.vocalPath.toNativeUtf16();
   final accompaniment = job.accompanimentPath.toNativeUtf16();
   try {
+    if (job.androidInstance != null &&
+        dylib.lookupFunction<Int64 Function(), int Function()>(
+                'kirakara_android_instance')() !=
+            job.androidInstance) {
+      throw StateError('Android Show instance changed during load');
+    }
     try {
       final loadWithOptions =
           dylib.lookupFunction<LoadWithOptionsNative, _LoadWithOptions>(
@@ -255,6 +267,31 @@ bool _invokeSynchronousShowLoad(_ShowLoadJob job) {
 // ── KirakaraShowFFI ───────────────────────────────────────────────
 
 class KirakaraShowFFI {
+  static Future<KirakaraShowFFI> openAndroid() async {
+    final library = await openAndroidStage();
+    final KirakaraShowFFI engine;
+    try {
+      engine = KirakaraShowFFI._('libkirakara_host.so', library);
+    } catch (_) {
+      library.close();
+      rethrow;
+    }
+    try {
+      final directory = await getTemporaryDirectory();
+      final image = File('${directory.path}/idle-background.png');
+      final data = await rootBundle.load('assets/branding/idle-background.png');
+      final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      if (!await image.exists() || await image.length() != bytes.length ||
+          !listEquals(await image.readAsBytes(), bytes)) {
+        await image.writeAsBytes(bytes);
+      }
+      engine.setIdleBackgroundImage(image.path);
+    } catch (_) {
+      // The player can still run with a plain background.
+    }
+    return engine;
+  }
+
   factory KirakaraShowFFI({String? dllPath}) {
     final resolvedPath = dllPath ?? _defaultDllPath();
     return KirakaraShowFFI._(
@@ -287,8 +324,10 @@ class KirakaraShowFFI {
   late final _SetKey _setKey;
   late final _SetAudioClockOffset _setAudioClockOffset;
   late final _SetAudioTrack _setAudioTrack;
-  late final _SetStageVisible _setStageVisible;
-  late final _SetStageWindowRect _setStageWindowRect;
+  _SetStageVisible? _setStageVisible;
+  _SetStageWindowRect? _setStageWindowRect;
+  _IsBuffering? _playbackFailed;
+  int? _androidInstance;
   late final _GetPosition _getPosition;
   late final _GetDuration _getDuration;
   late final _GetState _getState;
@@ -360,13 +399,20 @@ class KirakaraShowFFI {
     _setAudioTrack = _dylib.lookupFunction<SetAudioTrackNative, _SetAudioTrack>(
       'show_host_set_audio_track',
     );
-    _setStageVisible =
-        _dylib.lookupFunction<SetStageVisibleNative, _SetStageVisible>(
-      'show_host_set_stage_visible',
-    );
-    _setStageWindowRect =
-        _dylib.lookupFunction<SetStageWindowRectNative, _SetStageWindowRect>(
-            'show_host_set_stage_window_rect');
+    if (Platform.isAndroid) {
+      _androidInstance = _dylib.lookupFunction<Int64 Function(), int Function()>(
+          'kirakara_android_instance')();
+      _playbackFailed = _dylib.lookupFunction<IsBufferingNative, _IsBuffering>(
+          'kirakara_android_playback_failed');
+    } else {
+      _setStageVisible =
+          _dylib.lookupFunction<SetStageVisibleNative, _SetStageVisible>(
+        'show_host_set_stage_visible',
+      );
+      _setStageWindowRect =
+          _dylib.lookupFunction<SetStageWindowRectNative, _SetStageWindowRect>(
+              'show_host_set_stage_window_rect');
+    }
     _getPosition = _dylib.lookupFunction<GetPositionNative, _GetPosition>(
         'show_host_get_position');
     _getDuration = _dylib.lookupFunction<GetDurationNative, _GetDuration>(
@@ -416,6 +462,7 @@ class KirakaraShowFFI {
     }
 
     _handle = _create();
+    if (_handle == nullptr) throw StateError('Show session creation failed');
     audienceHud = AudienceHudFFI(_dylib, _handle);
   }
 
@@ -486,6 +533,7 @@ class KirakaraShowFFI {
       accompanimentPath: accompanimentPath ?? '',
       clockMode: videoMasterClock ? 1 : 0,
       transitionMode: seamlessTransition ? 1 : 0,
+      androidInstance: _androidInstance,
     );
     final loaded = await Isolate.run(
       () => _invokeSynchronousShowLoad(job),
@@ -543,20 +591,21 @@ class KirakaraShowFFI {
   void setAudioClockOffset(double seconds) =>
       _setAudioClockOffset(_handle, seconds);
   bool setAudioTrack(int track) => _setAudioTrack(_handle, track);
-  void setStageVisible(bool visible) => _setStageVisible(_handle, visible);
+  void setStageVisible(bool visible) => _setStageVisible?.call(_handle, visible);
   void setStageWindowRect({
     required int x,
     required int y,
     required int width,
     required int height,
   }) {
-    _setStageWindowRect(_handle, x, y, width, height);
+    _setStageWindowRect?.call(_handle, x, y, width, height);
   }
 
   double get position => _getPosition(_handle);
   double get duration => _getDuration(_handle);
   int get state => _getState(_handle);
   bool get isBuffering => _isBuffering?.call(_handle) ?? false;
+  bool get playbackFailed => _playbackFailed?.call(_handle) ?? false;
 
   bool startCastStream(int port) =>
       _startCastStream?.call(_handle, port) ?? false;

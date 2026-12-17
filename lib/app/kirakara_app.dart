@@ -15,6 +15,7 @@ import '../services/bilibili_resolver.dart';
 import '../services/audience_overlay_service.dart';
 import '../services/cast_service.dart';
 import '../services/display_manager.dart';
+import '../services/kirakara_show_ffi.dart';
 import '../services/kirakara_show_service.dart';
 import '../services/lan_server.dart';
 import '../services/lan_network_info.dart';
@@ -36,12 +37,14 @@ class KirakaraApp extends StatefulWidget {
     this.cacheDirectoryPath,
     this.settingsFilePath,
     this.lanServerBindAddress,
+    this.androidShow,
   });
 
   final String databasePath;
   final String? cacheDirectoryPath;
   final String? settingsFilePath;
   final InternetAddress? lanServerBindAddress;
+  final KirakaraShowFFI? androidShow;
 
   @override
   State<KirakaraApp> createState() => _KirakaraAppState();
@@ -141,7 +144,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
       playbackService: playbackService,
       assetCache: _assetCache,
       slotManager: _slotManager,
-    )..start();
+    )..start(engine: widget.androidShow);
     displayManager = DisplayManager();
     castService = CastService();
     lanServer = LanServer(

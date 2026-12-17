@@ -66,16 +66,20 @@ class KirakaraShowService extends ChangeNotifier {
   ValueListenable<PreviewTimeValue> get previewTime => _previewTime;
 
   /// Call this once after the engine DLL is available.
-  void start() {
+  void start({KirakaraShowFFI? engine}) {
     if (_started) return;
-    _started = true;
     try {
-      _ffi = KirakaraShowFFI();
-      _ffi!.setIdleBackgroundImage(KirakaraShowFFI.idleBackgroundImagePath());
+      _ffi = engine ?? KirakaraShowFFI();
+      if (!Platform.isAndroid) {
+        _ffi!.setIdleBackgroundImage(KirakaraShowFFI.idleBackgroundImagePath());
+      }
     } catch (e) {
+      _ffi?.dispose();
+      _ffi = null;
       debugPrint('KirakaraShowService: failed to load engine DLL: $e');
       return;
     }
+    _started = true;
     _playbackService.addListener(_syncWithPlayback);
     _slotManager?.addListener(_syncPreparedSlot);
     _syncWithPlayback();
@@ -499,6 +503,10 @@ class KirakaraShowService extends ChangeNotifier {
     final loadedCurrentItem =
         itemId != null && itemId == _loadedItemId && songId == _loadedSongId;
     if (!loadedCurrentItem || _preparingItemId != null) {
+      return;
+    }
+    if (state.isPlaying && ffi.playbackFailed) {
+      _playbackService.failCurrent('媒体解码或音频输出失败');
       return;
     }
     if (state.isPlaying && engineState == 1 &&
