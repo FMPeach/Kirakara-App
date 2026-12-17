@@ -14,7 +14,13 @@ Engine 和 DirectComposition 将 Show Stage 与 Flutter UI 分开呈现。
 
 ## 开发环境
 
-Kirakara-App 当前仅支持 Windows x64。
+Kirakara-App 支持 Windows x64 和搭载 Apple Silicon 的 Mac（arm64）。macOS 版仅面向 Apple Silicon，Intel Mac（x86_64）不在适配计划内。
+
+### macOS
+
+请准备 Xcode、Flutter、CMake 和 arm64 版 Skia。默认将 `Kirakara-Show` 与 `Kirakara-App` 放在同一父目录下，并将 Skia 静态库放在 `Kirakara-Show/build-deps/skia/out/Release-macos-arm64/libskia.a`。在 App 仓库根目录运行 `flutter pub get` 和 `flutter build macos --release`。
+
+### Windows
 
 开始前请准备：
 

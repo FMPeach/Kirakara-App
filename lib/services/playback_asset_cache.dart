@@ -723,9 +723,11 @@ class PlaybackAssetCache extends ChangeNotifier {
   }
 
   String _localPathFor(MediaAsset asset) {
-    final ext = p.extension(asset.uri.path).isEmpty
-        ? '.bin'
-        : p.extension(asset.uri.path);
+    var ext = p.extension(asset.uri.path);
+    if (ext.isEmpty) ext = '.bin';
+    if (Platform.isMacOS && ext.toLowerCase() == '.m4s') {
+      ext = _isAudio(asset.type) ? '.m4a' : '.mp4';
+    }
     final safeId = asset.id.replaceAll(RegExp(r'[^a-zA-Z0-9_.-]+'), '_');
     return p.join(
       _cacheDir.path,
@@ -1341,7 +1343,13 @@ class PlaybackAssetCache extends ChangeNotifier {
 
   Future<int> _availableCachedBytes(MediaAsset asset) async {
     final file = await _readableFileFor(asset);
-    return file == null ? 0 : file.length();
+    if (file == null) return 0;
+    try {
+      return await file.length();
+    } on FileSystemException {
+      final localFile = File(_localPathFor(asset));
+      return await localFile.exists() ? await localFile.length() : 0;
+    }
   }
 
   Future<void> _proxyRemoteRange({
@@ -1417,7 +1425,19 @@ class PlaybackAssetCache extends ChangeNotifier {
       return;
     }
 
-    final raf = await source.open();
+    final RandomAccessFile raf;
+    try {
+      raf = await source.open();
+    } on FileSystemException {
+      final completedFile = File(completedPath);
+      if (await completedFile.exists()) {
+        _ioMetrics.completedFileStreamOpened(end - start + 1);
+        await response.addStream(completedFile.openRead(start, end + 1));
+        await response.close();
+        return;
+      }
+      rethrow;
+    }
     try {
       await raf.setPosition(start);
       var remaining = end - start + 1;
@@ -1426,7 +1446,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       const chunkSize = 256 * 1024;
       const noGrowthTimeout = Duration(seconds: 5);
       while (remaining > 0) {
-        final currentLen = await source.length();
+        final currentLen = await raf.length();
         final available = (currentLen - readPosition).clamp(0, remaining);
         if (available <= 0) {
           // Do not pin SourceReader forever when the producer stalls. Bytes
@@ -1566,6 +1586,7 @@ class PlaybackAssetCache extends ChangeNotifier {
 
   String _contentTypeFor(String path) {
     switch (p.extension(path).toLowerCase()) {
+      case '.m4s' when Platform.isMacOS:
       case '.mp4':
         return 'video/mp4';
       case '.m4v':

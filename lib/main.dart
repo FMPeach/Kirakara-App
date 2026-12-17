@@ -9,7 +9,9 @@ import 'services/settings_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final exeDir = p.dirname(Platform.resolvedExecutable);
+  final exeDir = Platform.isMacOS
+      ? (await getApplicationSupportDirectory()).path
+      : p.dirname(Platform.resolvedExecutable);
   // 便携版：数据库与设置统一放到 exe 旁 settings/ 目录。
   final settingsDir = p.join(exeDir, 'settings');
   try {
@@ -49,7 +51,7 @@ Future<void> main() async {
     ));
     return;
   }
-  final smokeLanLoopback = Platform.isWindows &&
+  final smokeLanLoopback = (Platform.isWindows || Platform.isMacOS) &&
       Platform.environment['KIRAKARA_SMOKE_LAN_LOOPBACK'] == '1';
   runApp(
     KirakaraApp(

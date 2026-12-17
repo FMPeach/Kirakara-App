@@ -611,17 +611,45 @@ class KirakaraShowService extends ChangeNotifier {
     }
     if (generation != _prepareGeneration || !_started) return false;
 
-    final load = ffi.loadOffUiIsolate(
-      videoPath,
-      lyricPath: lyricPath,
-      vocalPath: vocalPath,
-      accompanimentPath: accompanimentPath,
-      videoMasterClock: videoMasterClock,
-      seamlessTransition: seamlessTransition,
-    );
-    _activeNativeLoad = load;
+    Future<bool> loadVideo(String path) async {
+      final load = ffi.loadOffUiIsolate(
+        path,
+        lyricPath: lyricPath,
+        vocalPath: vocalPath,
+        accompanimentPath: accompanimentPath,
+        videoMasterClock: videoMasterClock,
+        seamlessTransition: seamlessTransition,
+      );
+      _activeNativeLoad = load;
+      try {
+        return await load;
+      } finally {
+        if (identical(_activeNativeLoad, load)) _activeNativeLoad = null;
+      }
+    }
+
     try {
-      final loaded = await load;
+      var loaded = await loadVideo(videoPath);
+      final cache = _assetCache;
+      final song = _playbackService.state.currentSong;
+      if (!loaded &&
+          Platform.isMacOS &&
+          _isHttpPath(videoPath) &&
+          generation == _prepareGeneration &&
+          _started &&
+          cache != null &&
+          song != null) {
+        await cache.ensureSongAssets(song);
+        if (generation != _prepareGeneration || !_started) return false;
+        for (final asset in song.assets) {
+          if (asset.type != MediaAssetType.video) continue;
+          final local = cache.existingLocalPathFor(asset);
+          if (local == null) continue;
+          loaded = await loadVideo(local);
+          break;
+        }
+      }
+      if (generation != _prepareGeneration || !_started) return false;
       if (loaded && _playbackService.state.currentItem != null) {
         _showNeedsAsyncWake = false;
       }
@@ -629,10 +657,6 @@ class KirakaraShowService extends ChangeNotifier {
     } catch (error) {
       debugPrint('KirakaraShowService: native load failed: $error');
       return false;
-    } finally {
-      if (identical(_activeNativeLoad, load)) {
-        _activeNativeLoad = null;
-      }
     }
   }
 

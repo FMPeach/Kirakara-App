@@ -568,7 +568,9 @@ class KirakaraShowFFI {
       File(executablePath ?? Platform.resolvedExecutable)
           .parent
           .uri
-          .resolve('data/idle-background.png')
+          .resolve(Platform.isMacOS && executablePath == null
+              ? '../Resources/idle-background.png'
+              : 'data/idle-background.png')
           .toFilePath();
 
   /// Empty/null restores the plain background. Older Show builds keep their
@@ -641,6 +643,13 @@ class KirakaraShowFFI {
   }
 
   static String _defaultDllPath() {
+    if (Platform.isMacOS) {
+      return File(Platform.resolvedExecutable)
+          .parent
+          .uri
+          .resolve('../Frameworks/libkirakara_host.dylib')
+          .toFilePath();
+    }
     if (Platform.isWindows) {
       final exeDir = Directory(Platform.resolvedExecutable).parent;
 
@@ -651,6 +660,6 @@ class KirakaraShowFFI {
       // Last resort for explicitly managed deployments.
       return 'libshow_host.dll';
     }
-    throw UnsupportedError('KirakaraShowFFI is only supported on Windows');
+    throw UnsupportedError('Unsupported Show platform ${Platform.operatingSystem}');
   }
 }
