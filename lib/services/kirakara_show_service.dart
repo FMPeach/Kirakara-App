@@ -82,6 +82,7 @@ class KirakaraShowService extends ChangeNotifier {
     _started = true;
     _playbackService.addListener(_syncWithPlayback);
     _slotManager?.addListener(_syncPreparedSlot);
+    if (Platform.isAndroid) _assetCache?.addListener(_syncPreparedSlot);
     _syncWithPlayback();
     _syncPreparedSlot();
     _startFramePoller();
@@ -92,6 +93,7 @@ class KirakaraShowService extends ChangeNotifier {
     if (_started) {
       _playbackService.removeListener(_syncWithPlayback);
       _slotManager?.removeListener(_syncPreparedSlot);
+      if (Platform.isAndroid) _assetCache?.removeListener(_syncPreparedSlot);
       _framePoller?.cancel();
       _started = false;
     }
@@ -113,14 +115,34 @@ class KirakaraShowService extends ChangeNotifier {
   void _syncPreparedSlot() {
     final ffi = _ffi;
     final slot = _slotManager?.standbySlot;
+    if (Platform.isAndroid) {
+      // A consumed slot must survive until the worker isolate enters load.
+      if (_preparingItemId != null || !_started || _loadedItemId == null) {
+        return;
+      }
+      if (slot == null && _nativePreparedSongId != null) {
+        if (_slotManager?.activeSlot?.generation ==
+            _nativePreparedSlotGeneration) {
+          _nativePreparedSongId = null;
+          return;
+        }
+        ffi?.prepareNext('');
+        _nativePreparedSongId = null;
+        return;
+      }
+    }
     if (ffi == null || slot == null || !slot.isReady) return;
     if (_nativePreparedSongId == slot.songId &&
         _nativePreparedSlotGeneration == slot.generation) {
       return;
     }
     final song = slot.song;
-    final videoPath = slot.videoPath;
+    var videoPath = slot.videoPath;
     if (song == null || videoPath == null) return;
+    if (Platform.isAndroid && _isHttpPath(videoPath)) {
+      videoPath = _existingPathFor(song, MediaAssetType.video);
+      if (videoPath == null) return;
+    }
     if (!song.isExternal && slot.krlPath == null) return;
 
     final accepted = ffi.prepareNext(
@@ -201,7 +223,8 @@ class KirakaraShowService extends ChangeNotifier {
 
   /// 热路径：尝试 slot swap；失败则走异步下载 + 加载。
   void _trySlotSwapOrPrepare(QueueItem item) {
-    final seamlessTransition = _seamlessTransitionItemId == item.id;
+    final seamlessTransition = _seamlessTransitionItemId == item.id ||
+        (Platform.isAndroid && _loadedItemId != null);
     _seamlessTransitionItemId = null;
     final slot = _slotManager?.consumeStandby(item.song.id);
     if (slot != null) {
@@ -698,6 +721,7 @@ class KirakaraShowService extends ChangeNotifier {
     if (_showLoadingGeneration == generation) {
       _setShowLoading(false);
     }
+    if (Platform.isAndroid) _syncPreparedSlot();
   }
 
   void _failCurrentPreparation(
