@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 
@@ -77,8 +78,11 @@ class AudienceHudFFI implements AudienceHudSink {
           'show_host_set_audience_hud_state');
       _image = library.lookupFunction<_SetImageN, _SetImage>(
           'show_host_set_phone_order_qr_image');
-      _callback = library.lookupFunction<_SetCallbackN, _SetCallback>(
-          'show_host_set_lan_state_callback');
+      // Android receives ConnectivityManager events through the Activity.
+      if (!Platform.isAndroid) {
+        _callback = library.lookupFunction<_SetCallbackN, _SetCallback>(
+            'show_host_set_lan_state_callback');
+      }
     } on ArgumentError {
       _state = null;
       _image = null;

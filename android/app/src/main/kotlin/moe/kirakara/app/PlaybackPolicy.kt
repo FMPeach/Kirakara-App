@@ -13,6 +13,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -29,6 +30,7 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
     private var held = false
     private var listening = false
     private var closed = false
+    private var multicast: WifiManager.MulticastLock? = null
     private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -83,10 +85,25 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
                     result.success(held)
                 }
                 "release" -> { release(); result.success(null) }
+                "multicast" -> result.success(setMulticast(call.arguments == true))
                 else -> result.notImplemented()
             }
         }
     }
+
+    private fun setMulticast(enabled: Boolean): Boolean = runCatching {
+        if (enabled && !closed && multicast == null) {
+            val wifi = activity.applicationContext.getSystemService(WifiManager::class.java)
+            multicast = wifi.createMulticastLock("Kirakara:SSDP").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } else if (!enabled) {
+            multicast?.let { if (it.isHeld) it.release() }
+            multicast = null
+        }
+        multicast?.isHeld == true
+    }.getOrDefault(false)
 
     private fun release() {
         if (!held) return
@@ -97,6 +114,7 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
 
     fun close() {
         closed = true
+        setMulticast(false)
         release()
         handler.removeCallbacks(refresh)
         if (listening) connectivity.unregisterNetworkCallback(network)

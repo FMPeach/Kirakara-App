@@ -602,6 +602,31 @@ class KirakaraShowService extends ChangeNotifier {
 
   int get castStreamPort => _ffi?.castStreamPort ?? 0;
 
+  // A stop requested while MediaCodec is configuring must retire that session
+  // before another receiver can take over. Neither operation waits on the UI.
+  Future<void>? _androidCastTail;
+  Future<bool> changeAndroidCast(int? port) {
+    final engine = _ffi;
+    if (engine == null) return Future.value(false);
+    final previous = _androidCastTail;
+    if (port == null && previous == null && engine.castStreamPort == 0) {
+      return Future.value(true);
+    }
+    final result = () async {
+      if (previous != null) await previous;
+      if (_ffi != engine) return false;
+      return port == null
+          ? engine.stopAndroidCast()
+          : engine.startAndroidCast(port);
+    }();
+    final tail = result.then<void>((_) {}, onError: (Object _) {});
+    _androidCastTail = tail;
+    unawaited(tail.then((_) {
+      if (identical(_androidCastTail, tail)) _androidCastTail = null;
+    }));
+    return result;
+  }
+
   void stopCastStream() {
     _ffi?.stopCastStream();
   }

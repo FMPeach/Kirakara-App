@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'dlna/dlna_control_point.dart';
 import 'dlna/dlna_device.dart';
@@ -55,6 +56,26 @@ class CastService extends ChangeNotifier {
   bool _receiverPollInFlight = false;
   int _receiverPollFailures = 0;
   int _receiverStoppedPolls = 0;
+  bool _receiverSupportsPolling = true;
+
+  Future<void> _multicast(bool enabled) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await const MethodChannel('kirakara/android_session')
+          .invokeMethod<bool>('multicast', enabled);
+    } on PlatformException catch (error) {
+      debugPrint('SSDP multicast unavailable: $error');
+    } on MissingPluginException {
+      // The activity may already be gone.
+    }
+  }
+
+  void _cancelDiscovery() {
+    _discoveryGeneration++;
+    _discoveryService.cancelDiscovery();
+    if (_isDiscovering && Platform.isAndroid) unawaited(_multicast(false));
+    _isDiscovering = false;
+  }
 
   bool get isEnabled => _isEnabled;
   bool get isDiscovering => _isDiscovering;
@@ -80,10 +101,10 @@ class CastService extends ChangeNotifier {
     KirakaraShowService? showService,
   }) async {
     _isEnabled = false;
-    _discoveryGeneration++;
-    _isDiscovering = false;
-    _discoveryService.cancelDiscovery();
+    _cancelDiscovery();
+    final generation = _discoveryGeneration;
     await stopCast(showService: showService);
+    if (generation != _discoveryGeneration || _isEnabled) return;
     _devices = const [];
     notifyListeners();
   }
@@ -143,6 +164,10 @@ class CastService extends ChangeNotifier {
     }
 
     try {
+      if (Platform.isAndroid) {
+        await _multicast(true);
+        if (!_isEnabled || generation != _discoveryGeneration) return;
+      }
       await discoverSsdp();
       if (!_isEnabled || generation != _discoveryGeneration) return;
       _devices = DlnaDiscoveryService.deduplicateDevices([
@@ -154,6 +179,7 @@ class CastService extends ChangeNotifier {
       }
     } finally {
       if (_isEnabled && generation == _discoveryGeneration) {
+        if (Platform.isAndroid) unawaited(_multicast(false));
         _isDiscovering = false;
         notifyListeners();
       }
@@ -194,7 +220,9 @@ class CastService extends ChangeNotifier {
     }
 
     _isEnabled = true;
+    final stopped = _sessionGeneration + 1;
     await stopCast(showService: showService);
+    if (stopped != _sessionGeneration) return;
     final generation = ++_sessionGeneration;
     _activeDevice = device;
     _targetName = device.friendlyName;
@@ -205,13 +233,14 @@ class CastService extends ChangeNotifier {
 
     try {
       final startWatch = Stopwatch()..start();
-      final streamUri = _startNativeStream(
+      _activeShowService = showService;
+      final streamUri = await _startNativeStream(
         showService,
         localAddress: device.localAddress,
       );
+      if (generation != _sessionGeneration) return;
       debugPrint('[cast-timing] startCastStream '
           '${startWatch.elapsedMilliseconds}ms');
-      _activeShowService = showService;
       _mpegTsUrl = streamUri.toString();
 
       startWatch.reset();
@@ -228,7 +257,7 @@ class CastService extends ChangeNotifier {
       notifyListeners();
     } catch (error) {
       if (generation != _sessionGeneration) return;
-      showService.stopCastStream();
+      _stopNativeStream(showService);
       _activeShowService = null;
       _activeDevice = null;
       _targetName = null;
@@ -245,26 +274,32 @@ class CastService extends ChangeNotifier {
     KirakaraShowService showService,
   ) async {
     _isEnabled = true;
+    final stopped = _sessionGeneration + 1;
     await stopCast(showService: showService);
+    if (stopped != _sessionGeneration) return;
+    final generation = ++_sessionGeneration;
     _state = CastState.searching;
     _targetName = 'VLC 测试输出';
     _lastError = null;
     notifyListeners();
     try {
       final lanIp = await LanAddressResolver.detectIpv4();
+      if (generation != _sessionGeneration) return;
       if (lanIp == null) {
         throw StateError('未找到可用的实体局域网 IPv4，请检查 Wi-Fi 或网线连接');
       }
-      final streamUri = _startNativeStream(
+      _activeShowService = showService;
+      final streamUri = await _startNativeStream(
         showService,
         localAddress: lanIp,
       );
-      _activeShowService = showService;
+      if (generation != _sessionGeneration) return;
       _mpegTsUrl = streamUri.toString();
       _state = CastState.casting;
       notifyListeners();
     } catch (error) {
-      showService.stopCastStream();
+      if (generation != _sessionGeneration) return;
+      _stopNativeStream(showService);
       _activeShowService = null;
       _targetName = null;
       _mpegTsUrl = null;
@@ -276,10 +311,14 @@ class CastService extends ChangeNotifier {
   }
 
   Future<void> stopCast({KirakaraShowService? showService}) async {
-    _sessionGeneration++;
+    final generation = ++_sessionGeneration;
     _cancelReceiverMonitor();
     final stopWatch = Stopwatch()..start();
     final device = _activeDevice;
+    final service = showService ?? _activeShowService;
+    final releasing = Platform.isAndroid && service != null
+        ? _stopAndroidStream(service)
+        : null;
     if (device != null) {
       try {
         await _controlPoint.stop(device).timeout(const Duration(seconds: 3));
@@ -287,7 +326,9 @@ class CastService extends ChangeNotifier {
         // The renderer may already be offline; local cleanup must still run.
       }
     }
-    (showService ?? _activeShowService)?.stopCastStream();
+    if (releasing != null) await releasing;
+    if (generation != _sessionGeneration) return;
+    if (!Platform.isAndroid) service?.stopCastStream();
     debugPrint('[cast-timing] stopCast ${stopWatch.elapsedMilliseconds}ms');
     _activeShowService = null;
     _activeDevice = null;
@@ -298,14 +339,33 @@ class CastService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Uri _startNativeStream(
+  Future<void> _stopAndroidStream(KirakaraShowService service) async {
+    try {
+      await service.changeAndroidCast(null);
+    } catch (error) {
+      debugPrint('Android cast stop failed: $error');
+      service.stopCastStream();
+    }
+  }
+
+  void _stopNativeStream(KirakaraShowService? service) {
+    if (service == null) return;
+    if (Platform.isAndroid) {
+      unawaited(_stopAndroidStream(service));
+    } else {
+      service.stopCastStream();
+    }
+  }
+
+  Future<Uri> _startNativeStream(
     KirakaraShowService showService, {
     required String localAddress,
-  }) {
-    final started = showService.startCastStream(0);
+  }) async {
+    final started = Platform.isAndroid
+        ? await showService.changeAndroidCast(0)
+        : showService.startCastStream(0);
     final port = started ? showService.castStreamPort : 0;
     if (!started || port == 0) {
-      showService.stopCastStream();
       throw StateError('当前设备无法启动投屏编码或局域网输出服务');
     }
     return Uri.parse('http://$localAddress:$port/cast/stage.ts');
@@ -313,6 +373,7 @@ class CastService extends ChangeNotifier {
 
   void _startReceiverMonitor(DlnaDevice device, int generation) {
     _cancelReceiverMonitor();
+    _receiverSupportsPolling = true;
     _receiverPollFailures = 0;
     _receiverStoppedPolls = 0;
     _receiverMonitor = Timer.periodic(
@@ -328,6 +389,11 @@ class CastService extends ChangeNotifier {
         _activeDevice?.id != device.id) {
       return;
     }
+    if (Platform.isAndroid && _activeShowService?.castStreamPort == 0) {
+      _finishRemoteDisconnect(generation, '投屏编码已停止，已恢复本机播放');
+      return;
+    }
+    if (!_receiverSupportsPolling) return;
     _receiverPollInFlight = true;
     try {
       final transportState = await _controlPoint.getTransportState(device);
@@ -353,7 +419,11 @@ class CastService extends ChangeNotifier {
           error is! HttpException) {
         // Some older renderers can play a URI but reject GetTransportInfo.
         // Disable monitoring instead of tearing down a working stream.
-        _cancelReceiverMonitor();
+        if (Platform.isAndroid) {
+          _receiverSupportsPolling = false;
+        } else {
+          _cancelReceiverMonitor();
+        }
         debugPrint('DLNA receiver monitoring is unavailable: $error');
         return;
       }
@@ -371,7 +441,7 @@ class CastService extends ChangeNotifier {
     if (generation != _sessionGeneration) return;
     _sessionGeneration++;
     _cancelReceiverMonitor();
-    _activeShowService?.stopCastStream();
+    _stopNativeStream(_activeShowService);
     _activeShowService = null;
     _activeDevice = null;
     _targetName = null;
@@ -393,11 +463,10 @@ class CastService extends ChangeNotifier {
 
   @override
   void dispose() {
-    _discoveryGeneration++;
+    _cancelDiscovery();
     _sessionGeneration++;
-    _discoveryService.cancelDiscovery();
     _cancelReceiverMonitor();
-    _activeShowService?.stopCastStream();
+    _stopNativeStream(_activeShowService);
     _activeShowService = null;
     super.dispose();
   }

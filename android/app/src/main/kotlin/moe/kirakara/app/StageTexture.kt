@@ -1,6 +1,8 @@
 package moe.kirakara.app
 
 import android.graphics.SurfaceTexture
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.view.Surface
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -21,6 +23,26 @@ internal object NativeStage {
 
 // Allocated on the native GL thread. The listener never calls into the engine.
 internal class VideoInput(name: Int) {
+    companion object {
+        @JvmStatic fun hardwareAvc(width: Int, height: Int): String? {
+            val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            return codecs.firstOrNull { codec ->
+                codec.isEncoder && codec.isHardwareAccelerated && !codec.isAlias &&
+                    codec.supportedTypes.any { it.equals("video/avc", true) } && runCatching {
+                        val caps = codec.getCapabilitiesForType("video/avc")
+                        val video = caps.videoCapabilities ?: return@runCatching false
+                        // Some hardware advertises only macroblock-aligned sizes (1088).
+                        // Let configure() try the actual visible height (1080).
+                        val step = video.heightAlignment
+                        val aligned = ((height + step - 1) / step) * step
+                        caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) &&
+                            (video.areSizeAndRateSupported(width, height, 30.0) ||
+                                video.areSizeAndRateSupported(width, aligned, 30.0))
+                    }.getOrDefault(false)
+            }?.name
+        }
+    }
+
     private val ready = AtomicBoolean()
     private val image = SurfaceTexture(name).apply {
         setOnFrameAvailableListener { ready.set(true) }

@@ -209,6 +209,28 @@ final class _ShowLoadJob {
   final int? androidInstance;
 }
 
+Future<bool> _androidCast(
+        String library, int instance, int address, int? port) =>
+    Isolate.run(() {
+      final dylib = DynamicLibrary.open(library);
+      try {
+        if (dylib.lookupFunction<Int64 Function(), int Function()>(
+                'kirakara_android_instance')() != instance) {
+          return false;
+        }
+        if (port == null) {
+          dylib.lookupFunction<StopCastStreamNative, _StopCastStream>(
+              'show_host_stop_cast_stream')(Pointer<Void>.fromAddress(address));
+          return true;
+        }
+        return dylib.lookupFunction<StartCastStreamNative, _StartCastStream>(
+            'show_host_start_cast_stream')(
+          Pointer<Void>.fromAddress(address), port);
+      } finally {
+        dylib.close();
+      }
+    });
+
 bool _invokeSynchronousShowLoad(_ShowLoadJob job) {
   final dylib = DynamicLibrary.open(job.dllPath);
   final handle = Pointer<Void>.fromAddress(job.handleAddress);
@@ -609,6 +631,10 @@ class KirakaraShowFFI {
 
   bool startCastStream(int port) =>
       _startCastStream?.call(_handle, port) ?? false;
+  Future<bool> startAndroidCast(int port) =>
+      _androidCast(_dllPath, _androidInstance!, _handle.address, port);
+  Future<bool> stopAndroidCast() =>
+      _androidCast(_dllPath, _androidInstance!, _handle.address, null);
   int get castStreamPort => _getCastStreamPort?.call(_handle) ?? 0;
   void stopCastStream() => _stopCastStream?.call(_handle);
 
