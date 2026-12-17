@@ -956,6 +956,33 @@ void main() {
     expect(cache.ioDiagnostics.preemptionHandlers, 1);
   });
 
+  test('only macOS maps DASH .m4s cache extensions by media type', () async {
+    final dir = await Directory.systemTemp.createTemp('kirakara_dash_paths_');
+    addTearDown(() => dir.delete(recursive: true));
+    final cache = PlaybackAssetCache(
+      baseUrl: 'https://catalog.test',
+      cacheDir: dir,
+      httpClient: _FakeAssetHttpClient(),
+    );
+    addTearDown(cache.dispose);
+
+    String path(MediaAssetType type, String extension) =>
+        cache.cachePathForAsset(MediaAsset(
+          id: 'dash',
+          type: type,
+          uri: Uri.parse('https://media.test/track.$extension?token=abc'),
+        ));
+
+    expect(path(MediaAssetType.video, 'm4s'),
+        endsWith(Platform.isMacOS ? '.mp4' : '.m4s'));
+    expect(path(MediaAssetType.vocal, 'm4s'),
+        endsWith(Platform.isMacOS ? '.m4a' : '.m4s'));
+    expect(path(MediaAssetType.accompaniment, 'M4S'),
+        endsWith(Platform.isMacOS ? '.m4a' : '.M4S'));
+    expect(path(MediaAssetType.vocal, 'flac'), endsWith('.flac'));
+    expect(path(MediaAssetType.video, 'webm'), endsWith('.webm'));
+  });
+
   test('local progressive response flushes cached bytes before EOF', () async {
     const prefixBytes = 64 * 1024;
     const totalBytes = prefixBytes * 2;
@@ -1034,6 +1061,9 @@ void main() {
     );
     expect(prefix, hasLength(prefixBytes));
     expect(prefix, everyElement(1));
+    final path = cache.cachePathForAsset(video);
+    expect(await File('$path.part').length(), prefixBytes);
+    expect(await File(path).exists(), isFalse);
     releaseVideo.complete();
     await completed.future.timeout(const Duration(seconds: 1));
     expect(received, hasLength(totalBytes));
@@ -1043,6 +1073,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
     expect(cache.progressForSong(song).isComplete, isTrue);
+    // Windows may keep a complete .part while a reader owns the handle.
+    if (!Platform.isWindows) {
+      await cache.ensureSongAssets(song);
+      expect(await File('$path.part').exists(), isFalse);
+      expect(await File(path).length(), totalBytes);
+    }
     await subscription.cancel();
   });
 

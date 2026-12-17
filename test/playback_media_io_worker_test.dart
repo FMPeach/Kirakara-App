@@ -5,6 +5,83 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kirakara_app/services/playback_media_io_worker.dart';
 
 void main() {
+  test(
+      Platform.isWindows
+          ? 'worker Range completes before Windows releases .part for promotion'
+          : 'open worker Range follows the file handle across .part promotion',
+      () async {
+    const timeout = Duration(seconds: 5);
+    final dir = await Directory.systemTemp.createTemp('kirakara_worker_range_');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}${Platform.pathSeparator}video.mp4';
+    const prefix = 64 * 1024;
+    const total = prefix + 4;
+    final part = await File('$path.part')
+        .writeAsBytes(List.generate(prefix, (i) => i % 251));
+    final served = Completer<MediaIoWorkerServerMetrics>();
+    final worker = PlaybackMediaIoWorker(onServerMetrics: served.complete);
+    addTearDown(worker.dispose);
+    final port = await worker.ensureServer();
+    await worker.registerStreamAsset(
+      token: 'video',
+      localPath: path,
+      url: 'https://example.test/video.mp4',
+      headers: const {},
+    );
+    worker.updateStreamAssetState(
+      localPath: path,
+      totalLength: total,
+      persistedBytes: prefix,
+      producerActive: true,
+    );
+
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    final request =
+        await client.getUrl(Uri.http('127.0.0.1:$port', '/cache/video'));
+    request.headers.set(HttpHeaders.rangeHeader, 'bytes=1-${total - 2}');
+    final response = await request
+        .close()
+        .timeout(timeout, onTimeout: () => fail('no Range response headers'));
+    expect(response.statusCode, HttpStatus.partialContent);
+    expect(response.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes 1-${total - 2}/$total');
+    final chunks = StreamIterator(response);
+    addTearDown(chunks.cancel);
+    final received = <int>[];
+    expect(
+        await chunks.moveNext().timeout(timeout,
+            onTimeout: () => fail('no prefix before promotion')),
+        isTrue);
+    received.addAll(chunks.current);
+    expect(received.first, 1);
+
+    // On POSIX, remove the old name before any more bytes can be read. A
+    // reader polling File.length() instead of the open handle must fail.
+    // Windows locks the name while it is open, so promote after the response.
+    final writer = Platform.isWindows ? part : await part.rename(path);
+    if (!Platform.isWindows) expect(await part.exists(), isFalse);
+    await writer.writeAsBytes([4, 5, 6, 7], mode: FileMode.append);
+    worker.updateStreamAssetState(
+      localPath: path,
+      totalLength: total,
+      persistedBytes: total,
+      producerActive: false,
+    );
+    while (await chunks.moveNext().timeout(timeout)) {
+      received.addAll(chunks.current);
+    }
+    expect(received, [
+      ...List.generate(prefix - 1, (i) => (i + 1) % 251),
+      4,
+      5,
+      6,
+    ]);
+    expect((await served.future.timeout(timeout)).progressiveBytes, total - 2);
+    if (Platform.isWindows) await part.rename(path);
+    expect(await File(path).length(), total);
+  });
+
   test('Dart worker cancels and resumes a partial response with Range',
       () async {
     const prefixBytes = 64 * 1024;

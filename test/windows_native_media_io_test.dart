@@ -170,5 +170,5 @@ void main() {
 
     expect(nativeStarts, 1);
     expect(video.cachedPath, isNull);
-  });
+  }, skip: !Platform.isWindows);
 }
