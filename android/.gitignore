@@ -4,3 +4,6 @@
 /**/.cxx/
 /**/build/
 /.kotlin/
+/gradlew
+/gradlew.bat
+/gradle/wrapper/gradle-wrapper.jar

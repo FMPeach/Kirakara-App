@@ -1,5 +1,27 @@
 package moe.kirakara.app
 
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+    private var stage: StageTexture? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        NativeStage.ensureLoaded()
+        super.configureFlutterEngine(flutterEngine)
+        val texture = StageTexture(flutterEngine.renderer)
+        stage = texture
+        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kirakara/stage_texture")
+            .also { it.setMethodCallHandler(texture) }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        channel?.setMethodCallHandler(null)
+        channel = null
+        stage?.detach()
+        stage = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+}

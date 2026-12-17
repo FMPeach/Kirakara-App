@@ -4,6 +4,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val showRoot = providers.environmentVariable("KIRAKARA_SHOW_ROOT").orNull
+    ?: providers.gradleProperty("kirakaraShowRoot").orNull
+    ?: error("Set KIRAKARA_SHOW_ROOT to the Kirakara Show source directory")
+
 android {
     namespace = "moe.kirakara.app"
     compileSdk = 36
@@ -19,6 +23,18 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_STL=c++_static"
+                targets += "kirakara_host"
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            version = "3.22.1"
+            path = file(showRoot).resolve("apps/show_host_android/CMakeLists.txt")
+        }
     }
     buildTypes {
         release {
