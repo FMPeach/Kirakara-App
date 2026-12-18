@@ -441,11 +441,11 @@ final class WindowBridge {
   }
 
   private func appVersionString() -> String {
-    if let shortVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-      !shortVersion.isEmpty
-    {
-      return shortVersion
+    for key in ["KirakaraDisplayVersion", "CFBundleShortVersionString"] {
+      if let version = Bundle.main.object(forInfoDictionaryKey: key) as? String, !version.isEmpty {
+        return version
+      }
     }
-    return "0.1.0"
+    return "未知版本"
   }
 }

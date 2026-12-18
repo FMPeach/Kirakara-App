@@ -6,6 +6,12 @@ app=$1
 source_dylib=${KIRAKARA_SHOW_HOST_DYLIB:?Missing verified Show library}
 plist="$app/Contents/Info.plist"
 [[ -f "$plist" ]] || fail "Missing $plist"
+source "$(dirname "$0")/../macos_version.sh"
+[[ $(plutil -extract CFBundleShortVersionString raw -o - "$plist") == "$build_name" &&
+   $(plutil -extract CFBundleVersion raw -o - "$plist") == "$build_number" &&
+   $(plutil -extract KirakaraDisplayVersion raw -o - "$plist") == "$display_version" ]] ||
+  fail "Expected $display_version ($build_name, build $build_number) in Info.plist"
+echo "Verified version: $display_version ($build_name, build $build_number)"
 [[ $(plutil -extract LSMinimumSystemVersion raw -o - "$plist") == 13.0 ]] ||
   fail "Expected a macOS 13.0 deployment target"
 main="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw -o - "$plist")"

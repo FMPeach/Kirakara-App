@@ -7,6 +7,8 @@ case "$(uname -s):$(uname -m)" in
   Darwin:arm64)
     sdk="$PWD/.kfe/flutter-macos"
     lock() { /usr/bin/plutil -extract "flutter.$1" raw -o - engine/engine.lock.json; }
+    source tool/macos_version.sh
+    export FLUTTER_XCODE_KIRAKARA_DISPLAY_VERSION="$display_version"
     ;;
   Linux:x86_64)
     sdk="$PWD/.kfe/flutter-linux"
@@ -48,5 +50,6 @@ if [[ -n ${KIRAKARA_SHOW_HOST_DYLIB:-} ]]; then
 fi
 if [[ ${1:-} == build && ${2:-} == macos ]]; then
   "$flutter" precache --macos
+  set -- "$@" --build-name="$build_name" --build-number="$build_number"
 fi
 exec "$flutter" "$@"
