@@ -21,12 +21,13 @@ import android.view.WindowManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
-/** Activity-scoped playback. No persistent service or system volume changes. */
+/** The Activity owns playback; only a receiver session runs a foreground service. */
 internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "kirakara/android_session")
     private val audio = activity.getSystemService(AudioManager::class.java)
     private val connectivity = activity.getSystemService(ConnectivityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
+    private var castActive = false
     private var held = false
     private var listening = false
     private var closed = false
@@ -85,10 +86,21 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
                     result.success(held)
                 }
                 "release" -> { release(); result.success(null) }
+                "castSession" -> {
+                    setCastActive(call.arguments == true)
+                    result.success(null)
+                }
                 "multicast" -> result.success(setMulticast(call.arguments == true))
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun setCastActive(active: Boolean) {
+        if (castActive == active) return
+        val intent = Intent(activity, CastPlaybackService::class.java)
+        if (active) activity.startForegroundService(intent) else activity.stopService(intent)
+        castActive = active
     }
 
     private fun setMulticast(enabled: Boolean): Boolean = runCatching {
@@ -114,6 +126,7 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
 
     fun close() {
         closed = true
+        setCastActive(false)
         setMulticast(false)
         release()
         handler.removeCallbacks(refresh)

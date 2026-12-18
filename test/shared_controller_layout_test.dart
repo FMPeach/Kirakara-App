@@ -36,17 +36,25 @@ class _Offline extends LanServer {
 }
 
 class _Cast extends CastService {
-  bool active = false;
+  CastState _state = CastState.idle;
 
   @override
-  bool get isCasting => active;
+  bool get isCasting => _state == CastState.casting;
 
   @override
-  CastState get state => active ? CastState.casting : CastState.idle;
+  bool get isEnabled => _state != CastState.idle;
 
-  void change(bool next) {
-    active = next;
+  @override
+  CastState get state => _state;
+
+  void change(CastState next) {
+    _state = next;
     notifyListeners();
+  }
+
+  @override
+  Future<void> disableCastMode({KirakaraShowService? showService}) async {
+    change(CastState.idle);
   }
 }
 
@@ -115,8 +123,11 @@ void main() {
     const window = MethodChannel('kirakara/window');
     messenger.setMockMethodCallHandler(window, (_) async => false);
     var request = false;
-    messenger.setMockMethodCallHandler(
-        channel, (call) async => call.method == 'request' ? request : null);
+    final sessions = <bool>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'castSession') sessions.add(call.arguments as bool);
+      return call.method == 'request' ? request : null;
+    });
     final policy = AndroidPlaybackPolicy(p, show, lan, cast);
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
@@ -244,7 +255,9 @@ void main() {
     await back();
     expect(exitPrompt, findsNothing);
     expect(exits, 0);
-    cast.change(true);
+    expect(sessions, isEmpty);
+    cast.change(CastState.searching);
+    cast.change(CastState.casting);
     await tester.pump();
     expect(find.text('Stage 正在投屏输出'), findsOneWidget);
     expect(stage, findsNothing);
@@ -260,8 +273,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(exits, 1);
-    cast.change(false);
+    cast.change(CastState.idle);
     await tester.pump();
+    expect(sessions, [true, false]);
+    sessions.clear();
     expect(stage, findsOneWidget);
     const song =
         Song(id: 'repeat', title: '同一首', category: 'fixture', assets: []);
@@ -276,12 +291,47 @@ void main() {
     show.authorizePlayback!(() => granted = true);
     await tester.pump();
     expect(granted, isTrue);
+    final original = p.state.currentItem;
     policy.didChangeAppLifecycleState(AppLifecycleState.paused);
     expect(p.state.isPlaying, isFalse);
+    expect(p.state.currentItem, same(original));
     policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
     expect(p.state.isPlaying, isTrue);
     policy.didChangeAppLifecycleState(AppLifecycleState.hidden);
     p.setCurrentSong(song, startPlaying: false);
+    policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(p.state.isPlaying, isFalse);
+    expect(sessions, isEmpty);
+
+    // Home during negotiation must not cancel the receiver. Once connected,
+    // LAN commands and the next song can still acquire playback in background.
+    p.play();
+    cast.change(CastState.searching);
+    policy.didChangeAppLifecycleState(AppLifecycleState.hidden);
+    expect(p.state.isPlaying, isFalse);
+    cast.change(CastState.casting);
+    await tester.pump();
+    expect(p.state.isPlaying, isTrue);
+    expect(cast.isCasting, isTrue);
+    granted = false;
+    expect(show.authorizePlayback!(() => granted = true), isFalse);
+    await tester.pump();
+    expect(granted, isTrue);
+    policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    policy.didChangeAppLifecycleState(AppLifecycleState.hidden);
+    policy.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(p.state.isPlaying, isTrue);
+    expect(cast.isCasting, isTrue);
+    expect(show.authorizePlayback!(() {}), isTrue);
+    expect(sessions, [true]);
+    cast.change(CastState.idle);
+    await tester.pump();
+    expect(p.state.isPlaying, isFalse);
+    expect(sessions, [true, false]);
+    policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(p.state.isPlaying, isTrue);
+    p.pause();
+    policy.didChangeAppLifecycleState(AppLifecycleState.hidden);
     policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
     expect(p.state.isPlaying, isFalse);
     await tester.pump();

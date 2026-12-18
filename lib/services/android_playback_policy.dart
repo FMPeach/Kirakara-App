@@ -8,13 +8,15 @@ import 'kirakara_show_service.dart';
 import 'lan_server.dart';
 import 'playback_service.dart';
 
-/// The program, including requests from LAN clients, stays foreground-only.
+/// Local playback follows the controller; Cast follows the receiver session.
 class AndroidPlaybackPolicy with WidgetsBindingObserver {
   AndroidPlaybackPolicy(this.playback, this.show, this.lan, this.cast) {
     WidgetsBinding.instance.addObserver(this);
     _channel.setMethodCallHandler(_event);
     show.authorizePlayback = _authorize;
     playback.addListener(_releaseIfIdle);
+    cast.addListener(_castChanged);
+    _castChanged();
   }
 
   final PlaybackService playback;
@@ -28,9 +30,40 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
       _disposed = false;
   String? _resumeItem;
   bool _interrupted = false;
+  CastState _castState = CastState.idle;
+
+  bool get _canPlay => !_interrupted && (!_background || cast.isCasting);
+
+  void _castChanged() {
+    final next = cast.state;
+    if (_castState == next) return;
+    final previous = _castState;
+    _castState = next;
+    // Start on receiver selection while the activity is visible. Merely
+    // opening the device list (SSDP discovery) leaves CastState idle.
+    if (next == CastState.idle || previous == CastState.idle) {
+      unawaited(_setCastSession(next != CastState.idle));
+    }
+    if (!_background) return;
+    if (next == CastState.casting) {
+      _resume();
+    } else if (previous == CastState.casting) {
+      _pauseLocalPlayback();
+    }
+  }
+
+  Future<void> _setCastSession(bool active) async {
+    try {
+      await _channel.invokeMethod<void>('castSession', active);
+    } on PlatformException catch (error) {
+      debugPrint('Android Cast foreground service unavailable: ${error.code}');
+    } on MissingPluginException {
+      // The activity may already have released the session.
+    }
+  }
 
   bool _authorize(VoidCallback retry) {
-    if (!_background && _granted && !_interrupted) return true;
+    if (_canPlay && _granted) return true;
     if (_pending) return false;
     _pending = true;
     unawaited(_request(retry));
@@ -42,7 +75,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     await Future<void>.value();
     var ok = false;
     try {
-      if (!_disposed && !_background && !_interrupted) {
+      if (!_disposed && _canPlay) {
         ok = await _channel.invokeMethod<bool>('request') == true;
       }
     } on PlatformException {
@@ -54,7 +87,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     _granted = ok;
     if (playback.state.currentItem == null || !playback.state.isPlaying) {
       _releaseIfIdle();
-    } else if (ok && !_background && !_interrupted) {
+    } else if (ok && _canPlay) {
       retry();
     } else {
       playback.pause();
@@ -80,8 +113,13 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     _releaseIfIdle();
   }
 
+  void _pauseLocalPlayback() {
+    _interrupted = false;
+    _pause(resume: true);
+  }
+
   void _resume() {
-    if (_background || _interrupted) return;
+    if (!_canPlay) return;
     final item = _resumeItem;
     _resumeItem = null;
     if (item != null && item == playback.state.currentItem?.id) playback.play();
@@ -108,6 +146,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     final before = lan.localUri;
     await lan.refreshAddress();
     if (!_disposed && before != lan.localUri && cast.isEnabled) {
+      if (_background) _pauseLocalPlayback();
       await cast.disableCastMode(showService: show);
     }
   }
@@ -122,15 +161,15 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
         state == AppLifecycleState.paused) {
       if (_background) return;
       _background = true;
-      _interrupted = false;
-      _pause(resume: true);
-      if (cast.isEnabled) unawaited(cast.disableCastMode(showService: show));
+      if (!cast.isCasting) _pauseLocalPlayback();
     }
   }
 
   void dispose() {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
+    cast.removeListener(_castChanged);
+    if (_castState != CastState.idle) unawaited(_setCastSession(false));
     playback.removeListener(_releaseIfIdle);
     show.authorizePlayback = null;
     _channel.setMethodCallHandler(null);
