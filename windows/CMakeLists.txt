@@ -148,6 +148,13 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../assets/branding/idle-background.pn
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/fonts/NotoSansJP-VF.ttf"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/fonts/NotoSerifJP-VF.ttf"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../assets/fonts/KosugiMaru-Regular.ttf"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/fonts"
+  COMPONENT Runtime)
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/chunk_helper.cmake")
 
 # Copy the native assets provided by the build.dart from all packages.

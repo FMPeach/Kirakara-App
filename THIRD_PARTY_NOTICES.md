@@ -76,6 +76,16 @@ librime 官方二进制和仓库中的源码维护轨道不是同一份构建产
 许可证目录中的 GPL-3.0 文本用于补全 LGPL-3.0 所引用的条款；Kirakara-App 没有因此把
 未使用的 GPL 仓颉词典或 schema 纳入运行包。
 
+## 字体
+
+`assets/fonts/` 的字体取自 [Google Fonts](https://github.com/google/fonts/tree/f8656d9819bfc7754f09a597410c58825a5efcfc)，可变字体的文件名以 `-VF` 标记。Noto Sans SC 用于 Android 和 macOS 的中文浮窗。
+
+| 字体 | 许可 |
+|---|---|
+| Noto Sans JP、Noto Sans SC | [SIL OFL 1.1](third_party/licenses/NotoSansJP-SC-OFL.txt) |
+| Noto Serif JP | [SIL OFL 1.1](third_party/licenses/NotoSerifJP-OFL.txt) · [版权声明](third_party/licenses/NotoSerifJP-Copyright.txt) |
+| Kosugi Maru | [Apache 2.0](third_party/licenses/KosugiMaru-Apache-2.0.txt) · [版权声明](third_party/licenses/KosugiMaru-Copyright.txt) |
+
 ## 品牌素材与外部组件
 
 `assets/branding` 中的应用图标和字标由项目所有者获授权用于 Kirakara-App，相关说明见

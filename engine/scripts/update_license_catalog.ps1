@@ -23,6 +23,9 @@ foreach ($spec in @(
   @('Zinnia-Tomoe','LGPL-2.1','Zinnia-Tomoe-LGPL-2.1.txt'),
   @('GNU LGPL supplement','GPL-3.0','GPL-3.0-LGPL-supplement.txt'),
   @('Kirakara Show','MIT / Skia (BSD-3-Clause)',@('Show-MIT.txt','Show-Skia.txt')),
+  @('Noto Sans JP / SC','OFL-1.1','NotoSansJP-SC-OFL.txt'),
+  @('Noto Serif JP','OFL-1.1',@('NotoSerifJP-Copyright.txt','NotoSerifJP-OFL.txt')),
+  @('Kosugi Maru','Apache-2.0',@('KosugiMaru-Copyright.txt','KosugiMaru-Apache-2.0.txt')),
   @('Signalsmith Stretch','MIT','Signalsmith-Stretch-MIT.txt'),
   @('Signalsmith Linear','MIT','Signalsmith-Linear-MIT.txt'),
   @('Lucide icons','ISC / MIT (Feather)','Lucide-ISC-MIT.txt'))) {

@@ -34,5 +34,7 @@ flutter:
     - assets/branding/app_icon.png
     - path: assets/branding/idle-background.png
       platforms: [android]
+    - path: assets/fonts/
+      platforms: [android]
     - assets/branding/wordmark.png
     - assets/licenses/catalog.json
