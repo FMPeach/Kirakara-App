@@ -170,8 +170,8 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          ./flutterw.sh pub get
-          ./flutterw.sh build apk --release --no-pub --target-platform android-arm64 --split-debug-info=build/symbols/android
+          # Flutter regenerates the plugin registrant without test plugins during a release build.
+          ./flutterw.sh build apk --release --target-platform android-arm64 --split-debug-info=build/symbols/android
       - name: 检查 APK 签名和内置的 Show 动态库
         shell: bash
         run: |
