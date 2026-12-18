@@ -35,7 +35,7 @@ Actions 构件仍按工作流设置保留 7 天，便于查看单次构建；Hel
 
 ## 单独选取 Android 或 macOS 的 Show 附件
 
-本地开发可以[直接指定库文件](../README.md#开发环境)。需要按 Actions 构建编号核对附件时，在设置了 `GH_TOKEN` 的 PowerShell 中运行：
+本地开发可以[直接指定库文件](../CONTRIBUTING.md#配置-show-宿主库)。需要按 Actions 构建编号核对附件时，在设置了 `GH_TOKEN` 的 PowerShell 中运行：
 
 ```powershell
 $target = 'android-arm64-v8a'  # Apple Silicon 用 macos-arm64

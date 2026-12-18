@@ -11,34 +11,21 @@ git clone git@github.com:FMPeach/Kirakara-App.git
 cd Kirakara-App
 ```
 
-请先按[目标平台](README.md#开发环境)准备对应的 Kirakara Show 宿主库。下面以 Windows 为例，复制配置模板后，将 `windows.showHostDll` 改为本机的 `libshow_host.dll` 绝对路径：
+## 配置 Show 宿主库
 
-```powershell
-Copy-Item .\config\kirakara.local.example.json `
-  .\config\kirakara.local.json
-```
+从 [Kirakara-Show 的 Actions](https://github.com/FMPeach/Kirakara-Show/actions/workflows/build-show.yml) 下载目标平台的附件并解压，也可以使用[自己构建的组件](https://github.com/FMPeach/Kirakara-Show/blob/main/docs/development.md#构建宿主组件)。
 
-这个配置只属于当前电脑，不会提交到 Git。
+复制 [配置模板](config/kirakara.local.example.json) 为 `config/kirakara.local.json`，填入库文件的完整路径。只需填写要构建的平台，已有配置直接补充即可。
 
-需要测试“纯K助手”入口时，先在 [ChunK-Helper](https://github.com/FMPeach/ChunK-Helper) 仓库发布工具，将 `windows.chunkHelperDirectory` 指向发布目录。构建时会复制到`tools/ChunKHelper/`；
-助手为独立开发，只参与其他功能开发时可省略这个配置。
+| 平台 | Show 附件 | 配置字段 | 库文件 |
+|---|---|---|---|
+| Windows | `kirakara-show-windows-x64` | `windows.showHostDll` | `libshow_host.dll` |
+| Android | `kirakara-show-android-arm64-v8a` | `android.showHostSo` | `libshow_host.so` |
+| macOS | `kirakara-show-macos-arm64` | `macos.showHostDylib` | `libshow_host.dylib` |
 
-准备依赖并运行应用：
+Android 和 macOS 请保留库文件旁边的 `component-manifest.json`。临时换包时，可以用 `KIRAKARA_SHOW_HOST_DLL`、`KIRAKARA_SHOW_HOST_SO` 或 `KIRAKARA_SHOW_HOST_DYLIB` 覆盖对应路径。
 
-```powershell
-.\flutterw pub get
-.\flutterw run -d windows
-```
-
-项目仍在开发中。如果某项运行资源尚未公开，可以先参与不依赖完整播放链路的部分，或在 Issue 中说明想要调试的功能。
-
-使用 VS Code 时，从“终端 → 运行任务”选择
-“Kirakara：运行 main.dart（flutterw）”；也可以直接按 `Ctrl+Shift+B`。这项任务面向 Windows，其他平台请参阅 [Android 构建与安装](README.md#android)或 [macOS 构建命令](README.md#macos)。
-
-## 配置 Android 宿主库
-
-解压 `kirakara-show-android-arm64-v8a` 附件，或使用 Show 在本机生成的 `build/prebuilt/android-arm64-v8a`。
-在 `config/kirakara.local.json` 中填入库文件的完整路径。已有其他平台配置时，只需添加 `android` 字段：
+例如，在 Windows 上为 Android 配置宿主库：
 
 ```json
 {
@@ -47,7 +34,44 @@ Copy-Item .\config\kirakara.local.example.json `
 }
 ```
 
-APK 和应用内「关于」的版本号都取自 [config/package.json](config/package.json)。
+## Windows
+
+```powershell
+.\flutterw.cmd pub get
+.\flutterw.cmd run -d windows
+```
+
+使用 VS Code 时，按 `Ctrl+Shift+B` 或在“终端 → 运行任务”中选择“Kirakara：运行 main.dart（flutterw）”。
+
+构建 Release 版可运行 `.\flutterw.cmd build windows --release`。需要便携 ZIP 时，见[打包 Windows 版本](#打包-windows-版本)。
+
+要测试“纯K助手”入口，将 `windows.chunkHelperDirectory` 指向 [ChunK-Helper](https://github.com/FMPeach/ChunK-Helper) 的发布目录。构建时会复制到 `tools/ChunKHelper/`，开发其他功能时可省略。
+
+## Android
+
+在 Windows 上连接已开启 USB 调试的设备，然后从仓库根目录构建并安装 APK：
+
+```powershell
+.\flutterw.cmd build apk --release --target-platform android-arm64 --split-debug-info=build/symbols/android
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+APK 采用本地开发签名，版本号与应用内「关于」都取自 [config/package.json](config/package.json)。请保留同一次构建的 `build/symbols/android`，方便[排查崩溃](docs/故障排查.md#android-崩溃日志)。
+
+应用横屏全屏运行，主控和弹窗按 1920×1080 画布等比缩放。点歌面板保留英文和数字键盘，点击搜索框可使用系统输入法。
+
+本机播放时，视频和字幕显示在点歌界面。投屏后，观众画面送往接收端，停止投屏即可回到本机预览。系统镜像仍按单屏处理。应用切到后台会暂停本机播放并断开投屏。
+
+## macOS
+
+在 Apple Silicon Mac 上配置好 `libshow_host.dylib`，然后运行：
+
+```bash
+./flutterw.sh pub get
+./flutterw.sh build macos --release
+```
+
+生成的应用位于 `build/macos/Build/Products/Release/kirakara_app.app`。Xcode 将校验后的宿主库嵌入 `Contents/Frameworks/`。
 
 ## 打包 Windows 版本
 
@@ -66,7 +90,7 @@ APK 和应用内「关于」的版本号都取自 [config/package.json](config/p
 
 从一个独立分支开始会比较轻松。尽量让一次改动围绕同一个问题展开，这样更容易测试，也方便其他人理解。如果修改了界面，附上一张前后对比图通常很有帮助；如果修复了问题，也可以顺手补一个能覆盖它的测试。
 
-普通 Flutter 和 Dart 改动直接使用 `flutterw`。需要修改定制 Flutter Engine 时，请先查看[Flutter Engine 开发指南](docs/Flutter-Engine开发指南.md)，避免把大型生成内容提交进仓库。
+在 Windows 上使用 `flutterw.cmd`，在 Mac 上使用 `flutterw.sh`。修改 Windows 定制引擎前，请先查看 [Flutter Engine 开发指南](docs/Flutter-Engine开发指南.md)。
 
 ## 提交前看看结果
 
