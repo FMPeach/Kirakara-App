@@ -30,6 +30,7 @@ import '../services/settings_service.dart';
 import '../ui/shell/controller_services.dart';
 import '../ui/shell/controller_shell.dart';
 import '../ui/theme/kirakara_theme.dart';
+import '../ui/widgets/kira_design_canvas.dart';
 
 class KirakaraApp extends StatefulWidget {
   const KirakaraApp({
@@ -264,6 +265,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
       debugShowCheckedModeBanner: false,
       title: 'Kira Karaoke',
       theme: buildKirakaraTheme(),
+      builder: Platform.isAndroid ? KiraDesignCanvas.fitNavigator : null,
       home: ControllerShell(
         services: ControllerServices(
           searchService: searchService,

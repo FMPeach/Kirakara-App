@@ -99,20 +99,22 @@ class _OutputDialogState extends State<_OutputDialog> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _OutputModeSection(
-                          icon: Icons.connected_tv_outlined,
-                          title: '双屏异显',
-                          active: dualActive,
-                          enabled: !_busy &&
-                              (dualActive ||
-                                  widget
-                                      .displayManager.hasPhysicalStageDisplay),
-                          onChanged: (value) => _run(
-                            () => widget.onDualChanged(value),
+                        if (widget.displayManager.supportsIndependentStage) ...[
+                          _OutputModeSection(
+                            icon: Icons.connected_tv_outlined,
+                            title: '双屏异显',
+                            active: dualActive,
+                            enabled: !_busy &&
+                                (dualActive ||
+                                    widget.displayManager
+                                        .hasPhysicalStageDisplay),
+                            onChanged: (value) => _run(
+                              () => widget.onDualChanged(value),
+                            ),
+                            detail: dualActive ? _buildDisplayDetail() : null,
                           ),
-                          detail: dualActive ? _buildDisplayDetail() : null,
-                        ),
-                        const Divider(height: 1, color: KiraColors.line),
+                          const Divider(height: 1, color: KiraColors.line),
+                        ],
                         _OutputModeSection(
                           icon: Icons.cast,
                           title: '无线投屏',

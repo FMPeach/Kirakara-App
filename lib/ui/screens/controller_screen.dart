@@ -122,7 +122,7 @@ class _ControllerScreenState extends State<ControllerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: KiraDesignCanvas(
+      body: _controllerBody(
         child: DecoratedBox(
           decoration: const BoxDecoration(
             color: KiraColors.bg,
@@ -236,6 +236,21 @@ class _ControllerScreenState extends State<ControllerScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _controllerBody({required Widget child}) {
+    // Desktop dialogs use window coordinates. On Android the whole navigator
+    // is already inside the canvas, including its dialog routes.
+    if (context.findAncestorWidgetOfExactType<KiraDesignCanvas>() == null) {
+      return KiraDesignCanvas(child: child);
+    }
+    return PopScope(
+      canPop: _browseMode == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _browseMode != null) _closeBrowsePage();
+      },
+      child: child,
     );
   }
 

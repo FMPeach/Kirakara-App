@@ -225,7 +225,7 @@ class KaraokeInputPanel extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  for (final mode in ImeMode.values) ...[
+                  for (final mode in imeController.availableModes) ...[
                     AnimatedBuilder(
                       animation: imeController,
                       builder: (context, _) {
@@ -256,7 +256,8 @@ class KaraokeInputPanel extends StatelessWidget {
                         );
                       },
                     ),
-                    if (mode != ImeMode.values.last) const SizedBox(width: 4),
+                    if (mode != imeController.availableModes.last)
+                      const SizedBox(width: 4),
                   ],
                 ],
               ),

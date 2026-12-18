@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import 'engines/english_ime_engine.dart';
@@ -19,9 +21,12 @@ class ImeController extends ChangeNotifier {
         _engines = {
           ImeMode.english: EnglishImeEngine(),
           ImeMode.numeric: NumericImeEngine(),
-          ImeMode.pinyin: RimeImeEngine(),
-          ImeMode.japaneseRomaji: MozcImeEngine(),
-          ImeMode.handwriting: ZinniaHandwritingEngine(),
+          // Android uses the system IME in the same search field.
+          if (!Platform.isAndroid) ...{
+            ImeMode.pinyin: RimeImeEngine(),
+            ImeMode.japaneseRomaji: MozcImeEngine(),
+            ImeMode.handwriting: ZinniaHandwritingEngine(),
+          },
           ...?engines,
         } {
     _activeEngine = _engines[ImeMode.english]!;
@@ -36,15 +41,17 @@ class ImeController extends ChangeNotifier {
   int _handwritingClearRevision = 0;
 
   ImeMode get mode => _activeEngine.mode;
+  Iterable<ImeMode> get availableModes => _engines.keys;
   ImeComposition get composition => _composition;
   int get handwritingClearRevision => _handwritingClearRevision;
 
   Future<void> setMode(ImeMode mode) async {
-    if (_activeEngine.mode == mode) {
+    final next = _engines[mode];
+    if (next == null || _activeEngine.mode == mode) {
       return;
     }
     await _activeEngine.deactivate();
-    _activeEngine = _engines[mode]!;
+    _activeEngine = next;
     await _activeEngine.activate();
     _composition = await _activeEngine.clear();
     if (mode == ImeMode.handwriting) {

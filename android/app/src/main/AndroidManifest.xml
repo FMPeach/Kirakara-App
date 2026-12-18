@@ -8,8 +8,12 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity"
             android:exported="true" android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
             android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <!-- Keep the controller landscape on Android 16 tablets too. -->
+            <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+                android:value="true" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

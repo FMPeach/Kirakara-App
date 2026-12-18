@@ -148,13 +148,16 @@ class _TopBar extends StatelessWidget {
             onPressed: onSettings,
           ),
           const SizedBox(width: 15),
-          _TopIconButton(
-            icon:
-                controllerFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-            tooltip: controllerFullscreen ? '退出全屏' : '全屏',
-            onPressed: onFullscreen,
-          ),
-          const SizedBox(width: 15),
+          if (!Platform.isAndroid) ...[
+            _TopIconButton(
+              icon: controllerFullscreen
+                  ? Icons.fullscreen_exit
+                  : Icons.fullscreen,
+              tooltip: controllerFullscreen ? '退出全屏' : '全屏',
+              onPressed: onFullscreen,
+            ),
+            const SizedBox(width: 15),
+          ],
           _TopTextButton(
             icon: Icons.cast,
             width: 115,

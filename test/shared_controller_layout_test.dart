@@ -1,0 +1,258 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kirakara_app/data/local_db/local_database.dart';
+import 'package:kirakara_app/domain/playback_state.dart';
+import 'package:kirakara_app/domain/song.dart';
+import 'package:kirakara_app/engine/stage_renderer.dart';
+import 'package:kirakara_app/services/android_playback_policy.dart';
+import 'package:kirakara_app/services/bilibili_account_service.dart';
+import 'package:kirakara_app/services/cast_service.dart';
+import 'package:kirakara_app/services/display_manager.dart';
+import 'package:kirakara_app/services/kirakara_show_service.dart';
+import 'package:kirakara_app/services/lan_server.dart';
+import 'package:kirakara_app/services/played_history_service.dart';
+import 'package:kirakara_app/services/playback_asset_cache.dart';
+import 'package:kirakara_app/services/playback_service.dart';
+import 'package:kirakara_app/services/playback_slot_manager.dart';
+import 'package:kirakara_app/services/queue_service.dart';
+import 'package:kirakara_app/services/search_service.dart';
+import 'package:kirakara_app/services/settings_service.dart';
+import 'package:kirakara_app/ui/screens/controller_screen.dart';
+import 'package:kirakara_app/ui/shell/controller_shell.dart';
+import 'package:kirakara_app/ui/widgets/kira_design_canvas.dart';
+import 'package:kirakara_app/ui/shell/controller_services.dart';
+import 'package:kirakara_app/ui/theme/kirakara_theme.dart';
+
+class _Offline extends LanServer {
+  _Offline(
+      {required super.queueService,
+      required super.playbackService,
+      required super.searchService,
+      required super.bilibiliAccountService});
+  @override
+  Future<void> start({int port = 7391}) async {}
+}
+
+class _Cast extends CastService {
+  bool active = false;
+
+  @override
+  bool get isCasting => active;
+
+  @override
+  CastState get state => active ? CastState.casting : CastState.idle;
+
+  void change(bool next) {
+    active = next;
+    notifyListeners();
+  }
+}
+
+class _Stage implements StageRenderer {
+  @override
+  Widget buildStage(
+          {required PlaybackState playbackState,
+          required MediaFrame mediaFrame,
+          required RenderPreset preset}) =>
+      const ColoredBox(key: ValueKey('android-texture'), color: Colors.black);
+}
+
+void main() {
+  testWidgets(
+      'Android uses the PC controller, dialogs and a single landscape viewport',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('android-layout');
+    final db = LocalDatabase(dbPath: ':memory:')..open();
+    final search = SearchService(db: db);
+    final q = QueueService();
+    final p = PlaybackService(queueService: q);
+    final cache =
+        PlaybackAssetCache(baseUrl: 'https://test.invalid', cacheDir: dir);
+    final slots = PlaybackSlotManager(queueService: q);
+    final b =
+        BilibiliAccountService(sessionFilePath: '${dir.path}/account.json');
+    final lan = _Offline(
+        queueService: q,
+        playbackService: p,
+        searchService: search,
+        bilibiliAccountService: b);
+    final show = KirakaraShowService(playbackService: p);
+    final cast = _Cast();
+    final history = PlayedHistoryService(
+        playbackService: p,
+        assetCache: cache,
+        findCatalogSong: (_) => null,
+        resolveExternalPart: (_) async => throw StateError('offline'));
+    final settings = SettingsService(
+        settingsFilePath: '${dir.path}/settings.json',
+        initialCacheDirectoryPath: dir.path);
+    final display = DisplayManager(supportsIndependentStage: false);
+    await display.detectDisplays();
+    await display.savePreference(DisplayMode.dualScreen);
+    await display.openStageWindow(preview: false);
+    await display.openStageWindow();
+    expect(display.mode, DisplayMode.singleScreen);
+    expect(display.stageDisplays, isEmpty);
+    expect(display.stagePreviewVisible, isFalse);
+    final services = ControllerServices(
+        searchService: search,
+        queueService: q,
+        playbackService: p,
+        playedHistoryService: history,
+        assetCache: cache,
+        slotManager: slots,
+        settingsService: settings,
+        bilibiliAccountService: b,
+        displayManager: display,
+        kirakaraShowService: show,
+        castService: cast,
+        lanServer: lan,
+        stageRenderer: _Stage());
+    const channel = MethodChannel('kirakara/android_session');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const window = MethodChannel('kirakara/window');
+    messenger.setMockMethodCallHandler(window, (_) async => false);
+    var request = false;
+    messenger.setMockMethodCallHandler(
+        channel, (call) async => call.method == 'request' ? request : null);
+    final policy = AndroidPlaybackPolicy(p, show, lan, cast);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      policy.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(window, null);
+      tester.view.resetPadding();
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetViewInsets();
+      await show.dispose();
+      history.dispose();
+      slots.dispose();
+      cache.dispose();
+      p.disposeService();
+      q.dispose();
+      lan.qrImages.dispose();
+      b.dispose();
+      settings.dispose();
+      cast.dispose();
+      display.dispose();
+      await db.close();
+      dir.deleteSync(recursive: true);
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(886, 360);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildKirakaraTheme(),
+      builder: KiraDesignCanvas.fitNavigator,
+      home: ControllerShell(services: services),
+    ));
+    await tester.pump();
+    final stage =
+        find.byKey(const ValueKey('android-texture'), skipOffstage: false);
+    final anchor = tester.element(stage);
+    final screen = find.byType(ControllerScreen);
+    expect(screen, findsOneWidget);
+    expect(find.byType(KiraDesignCanvas), findsOneWidget);
+    expect(find.text('歌名点歌'), findsOneWidget);
+    expect(find.text('外链点歌'), findsOneWidget);
+    expect(find.text('点歌列表'), findsOneWidget);
+    expect(find.byTooltip('设置'), findsOneWidget);
+    for (final size in const [
+      Size(886, 360),
+      Size(360, 820),
+      Size(1280, 800),
+      Size(1024, 768),
+      Size(320, 480),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+      expect(tester.element(stage), same(anchor));
+      expect(tester.getSize(screen), KiraDesignCanvas.stageSize);
+      expect(MediaQuery.orientationOf(tester.element(screen)),
+          Orientation.landscape);
+      final portrait = size.height > size.width;
+      final rect = MatrixUtils.transformRect(
+        tester.renderObject<RenderBox>(screen).getTransformTo(null),
+        Offset.zero & KiraDesignCanvas.stageSize,
+      );
+      expect(rect.center.dx, closeTo(size.width / 2, 0.001));
+      expect(rect.center.dy, closeTo(size.height / 2, 0.001));
+      expect(
+          rect.width / rect.height, closeTo(portrait ? 9 / 16 : 16 / 9, 0.001));
+      expect(rect.width, lessThanOrEqualTo(size.width + 0.001));
+      expect(rect.height, lessThanOrEqualTo(size.height + 0.001));
+      expect(tester.takeException(), isNull);
+    }
+    tester.view.devicePixelRatio = 2.75;
+    tester.view.physicalSize = const Size(2460, 1080);
+    tester.view.padding = const FakeViewPadding(left: 80);
+    await tester.pump();
+    await tester.tap(find.text('点歌列表'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('待播 0'), findsOneWidget);
+    final dialog = find.byType(Dialog);
+    expect(
+        MediaQuery.sizeOf(tester.element(dialog)), KiraDesignCanvas.stageSize);
+    expect(tester.getCenter(dialog).dx, closeTo(1270 / 2.75, 0.01));
+    await tester.tap(find.text('已唱 0'));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(Dialog), findsNothing);
+    await tester.tap(find.text('投屏'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('无线投屏'), findsOneWidget);
+    expect(find.text('双屏异显'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.element(stage), same(anchor));
+    await tester.tap(find.text('歌名点歌'));
+    await tester.pump();
+    expect(stage, findsNothing);
+    await tester.enterText(find.byType(TextField), '日本語');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 480);
+    await tester.pump();
+    expect(find.text('日本語'), findsOneWidget);
+    expect(tester.getBottomRight(screen).dy, closeTo(600 / 2.75, 0.01));
+    tester.view.resetViewInsets();
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(stage, findsOneWidget);
+    cast.change(true);
+    await tester.pump();
+    expect(find.text('Stage 正在投屏输出'), findsOneWidget);
+    expect(stage, findsNothing);
+    cast.change(false);
+    await tester.pump();
+    expect(stage, findsOneWidget);
+    const song =
+        Song(id: 'repeat', title: '同一首', category: 'fixture', assets: []);
+    p.setCurrentSong(song);
+    var granted = false;
+    expect(show.authorizePlayback!(() => granted = true), isFalse);
+    await tester.pump();
+    expect(granted, isFalse);
+    expect(p.state.isPlaying, isFalse);
+    request = true;
+    p.play();
+    show.authorizePlayback!(() => granted = true);
+    await tester.pump();
+    expect(granted, isTrue);
+    policy.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(p.state.isPlaying, isFalse);
+    policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(p.state.isPlaying, isTrue);
+    policy.didChangeAppLifecycleState(AppLifecycleState.hidden);
+    p.setCurrentSong(song, startPlaying: false);
+    policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(p.state.isPlaying, isFalse);
+    await tester.pump();
+  });
+}
