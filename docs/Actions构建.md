@@ -1,10 +1,11 @@
 # GitHub 组合打包测试
 
-打包工作流生成 Windows 便携包和 Apple Silicon Mac 的开发验证包。默认使用 `main`，也可以在 `Actions-Test` 上测试。构建不会自动写回版本或构建请求，也不创建 Release。
+打包工作流生成 Windows 便携包、Android APK 和 Apple Silicon Mac 应用包。默认使用 `main`，也可以在 `Actions-Test` 上测试。产物可在 Actions 页面下载，GitHub Release 由维护者手动发布。
 
 ```text
 同一次 Show 构建
 ├─ Windows DLL + 纯K助手 → flutterw.cmd → Windows 便携 ZIP
+├─ Android so           → flutterw.sh  → Android arm64 APK
 └─ macOS dylib          → flutterw.sh  → macOS 应用 ZIP
 ```
 
@@ -14,7 +15,7 @@
 
 等两边成功，再修改 App 的同名请求文件并推送。App 自己不会拉取 Show/助手源码，不会代替它们编译。
 
-App 默认选择配置分支上最近一次成功的构建。手动运行时可用 `show_run_id` 指定两个平台共用的 Show 构建编号。`helper_run_id` 只用于 Windows。
+App 默认选择配置分支上最近一次成功的构建。手动运行时可用 `show_run_id` 指定三个平台共用的 Show 构建编号。如果只重跑过失败的任务，各平台会按附件实际生成的轮次校验。`helper_run_id` 只用于 Windows。
 
 ## 选择哪次 Show 和助手构建
 
@@ -61,7 +62,9 @@ node tool/ci/resolve-dependencies.mjs --target $target
 
 App 使用带 VS 2026 的 Windows runner，当前默认使用 MSVC 19.52。预编译 Zinnia 静态库支持 19.51（至少 19.51.36243.0）和 19.52 的 x64 工具链；生产工具链的精确版本和产物哈希保留在锁文件中。
 
-## 测试产物与以后发版
+## 下载构建产物
+
+Android 产物为 `Kirakara-<版本>-android-arm64-v8a.apk`，适用于 Android 10 及以上的 arm64 设备。当前 Release 构建使用调试签名，适合测试。不同构建的签名可能不同，安装前请留意能否覆盖升级。
 
 macOS 的验证包名为 `Kirakara-macos-arm64.zip`，解压后得到 `kirakara_app.app`。CI 会检查架构、动态库依赖、签名和 Show 的加载路径。该包使用临时签名，仅供开发验证。
 
@@ -69,7 +72,7 @@ Windows 便携 ZIP 使用应用版本命名，例如 `Kirakara-v0.1-Beta-windows
 
 本地 `tool/package_windows.ps1` 生成的也是同一种根目录结构。以后正式 Release 直接上传这份 ZIP 原文件，不使用「下载全部 Actions 附件」得到的汇总包。目前测试流程不创建标签、Release 或预发行版。
 
-在 main 或 `Actions-Test` 修改 `config/package.json` 的 `version` 也会触发打包。只修改名称或开发者、版本和请求值都没变时，不启动 Windows 构建。正式 Release 的自动发布步骤尚未启用；启用后仍直接发布同一种便携 ZIP。
+在 `main` 或 `Actions-Test` 修改 `config/package.json` 的 `version` 也会触发三端打包。仅修改应用名称或开发者时跳过打包。
 
 本地逻辑回归：
 

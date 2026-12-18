@@ -123,6 +123,61 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.outputs.build == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 选择同一次 Show 构建的 Android 组件
+        id: dependencies
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDENCY_ARTIFACTS_TOKEN || github.token }}
+          SHOW_RUN_ID: ${{ needs.prepare.outputs.show && fromJSON(needs.prepare.outputs.show).runId || inputs.show_run_id }}
+        run: node tool/ci/resolve-dependencies.mjs --target android-arm64-v8a
+      - name: 下载已编译的 Show 动态库
+        uses: actions/download-artifact@v4
+        with:
+          repository: ${{ fromJSON(steps.dependencies.outputs.show).repository }}
+          run-id: ${{ fromJSON(steps.dependencies.outputs.show).runId }}
+          artifact-ids: ${{ fromJSON(steps.dependencies.outputs.show).artifactId }}
+          merge-multiple: true
+          github-token: ${{ secrets.DEPENDENCY_ARTIFACTS_TOKEN || github.token }}
+          path: build/actions-test/show/
+      - name: 校验 Show 组件并设置动态库路径
+        shell: pwsh
+        run: >-
+          ./tool/ci/verify-components.ps1
+          -Target android-arm64-v8a
+          -ShowDirectory build/actions-test/show
+          -SelectionPath build/actions-test/dependencies.json
+      - name: 构建 Android arm64 APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "ndk;28.2.13676358"
+          ./flutterw.sh pub get
+          ./flutterw.sh build apk --release --no-pub --target-platform android-arm64 --split-debug-info=build/symbols/android
+      - name: 检查 APK 签名和内置的 Show 动态库
+        shell: bash
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          unzip -p "$apk" lib/arm64-v8a/libshow_host.so | cmp - "$KIRAKARA_SHOW_HOST_SO"
+          version=$(jq -er '.version | gsub("[^A-Za-z0-9._+-]"; "-")' config/package.json)
+          mkdir -p build/releases
+          cp "$apk" "build/releases/Kirakara-$version-android-arm64-v8a.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/releases/*.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
   macos:
     needs: prepare
     # A missing Windows-only dependency must not block a requested macOS build.

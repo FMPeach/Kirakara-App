@@ -3,19 +3,26 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 fail() { echo "flutterw: $*" >&2; exit 1; }
-[[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || fail "Use an Apple Silicon Mac."
-
-lock() { /usr/bin/plutil -extract "flutter.$1" raw -o - engine/engine.lock.json; }
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64)
+    sdk="$PWD/.kfe/flutter-macos"
+    lock() { /usr/bin/plutil -extract "flutter.$1" raw -o - engine/engine.lock.json; }
+    ;;
+  Linux:x86_64)
+    sdk="$PWD/.kfe/flutter-linux"
+    lock() { jq -er --arg key "$1" '.flutter[$key]' engine/engine.lock.json; }
+    ;;
+  *) fail "Use an Apple Silicon Mac or an x86_64 Linux Android builder." ;;
+esac
 version=$(lock version)
 revision=$(lock frameworkRevision)
 engine=$(lock engineRevision)
 repository=$(lock repository)
-sdk="$PWD/.kfe/flutter-macos"
 flutter="$sdk/bin/flutter"
 
 for arg in "$@"; do
   case "$arg" in
-    --local-engine*) fail "This wrapper uses the official macOS engine." ;;
+    --local-engine*) fail "This wrapper uses the official Flutter engine." ;;
   esac
 done
 unset FLUTTER_ENGINE FLUTTER_PREBUILT_ENGINE_VERSION LOCAL_ENGINE LOCAL_ENGINE_HOST LOCAL_ENGINE_SRC_PATH
