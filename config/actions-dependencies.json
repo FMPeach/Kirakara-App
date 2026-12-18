@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "show": {
     "repository": "FMPeach/Kirakara-Show",
-    "branch": "main",
+    "branch": "codex/macos-26-ci",
     "workflow": "build-show.yml",
     "targets": {
       "windows-x64": { "artifact": "kirakara-show-windows-x64", "entryPoint": "libshow_host.dll" },
