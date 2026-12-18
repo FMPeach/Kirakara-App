@@ -107,6 +107,7 @@ class PlaybackAssetCache extends ChangeNotifier {
   final Duration _retryDelay;
   final int _maxAutomaticRetries;
   final int _videoReadyBytes;
+  static const _audioReadyBytes = 256 * 1024;
   final Map<String, Future<void>> _downloads = {};
   final Map<String, MediaAsset> _activeAssets = {};
   final Map<String, MediaAsset> _streamAssets = {};
@@ -245,13 +246,32 @@ class PlaybackAssetCache extends ChangeNotifier {
       _withPreparedSong(
           song, () => _ensurePlaybackAssets(song, awaitAudio: awaitAudio));
 
-  Future<void> _ensurePlaybackAssets(
+  Future<Map<MediaAssetType, String>> prepareCurrentSong(Song song) async {
+    if (!Platform.isMacOS ||
+        song.isExternal ||
+        song is DeferredPlaybackSong ||
+        _mediaIoWorker == null) {
+      await ensurePlaybackAssets(song);
+      return const {};
+    }
+    return _ensurePlaybackAssets(song, streamAudio: true);
+  }
+
+  bool _canStreamAudio(MediaAsset asset) =>
+      Platform.isMacOS &&
+      _isAudio(asset.type) &&
+      !asset.uri.isScheme('file') &&
+      asset.uri.path.toLowerCase().endsWith('.m4a');
+
+  Future<Map<MediaAssetType, String>> _ensurePlaybackAssets(
     Song song, {
     bool awaitAudio = true,
+    bool streamAudio = false,
   }) async {
     _songPriorities.putIfAbsent(song.id, () => 0);
     final blocking = <Future<void>>[];
     final videos = <MediaAsset>[];
+    final audioStreams = <MediaAssetType, String>{};
     for (final asset in song.assets) {
       if (_isOptionalAsset(asset)) {
         _startBackgroundDownload(song.id, asset, required: false);
@@ -263,6 +283,10 @@ class PlaybackAssetCache extends ChangeNotifier {
         final availability = _downloadStateFor(asset).whenAvailable;
         _startBackgroundDownload(song.id, asset, background: true);
         blocking.add(availability);
+      } else if (streamAudio && _canStreamAudio(asset)) {
+        blocking.add(_prepareAudioStream(song.id, asset).then((url) {
+          if (url != null) audioStreams[asset.type] = url;
+        }));
       } else if (_isAudio(asset.type)) {
         final task = _ensureOne(song.id, asset);
         if (awaitAudio) {
@@ -278,11 +302,32 @@ class PlaybackAssetCache extends ChangeNotifier {
         .where((asset) => existingLocalPathFor(asset) == null)
         .toList(growable: false);
     if (streamVideos.isNotEmpty) {
-      await _ensureStreamServer();
-      await Future.wait(streamVideos.map(_prepareStreamAsset));
+      blocking.add(_ensureStreamServer().then((_) async {
+        await Future.wait(streamVideos.map(_prepareStreamAsset));
+      }));
     }
     await Future.wait(blocking);
     _syncLyricProject(song);
+    return audioStreams;
+  }
+
+  Future<String?> _prepareAudioStream(String songId, MediaAsset asset) async {
+    final state = _downloadStateFor(asset);
+    final download = _ensureOne(songId, asset, background: true);
+    await Future.any([download, state.whenAvailable]);
+    if (state.complete || state.failed || (state.totalLength ?? 0) <= 0) {
+      await download;
+      return null;
+    }
+    if (existingLocalPathFor(asset) != null) return null;
+    try {
+      await _ensureStreamServer();
+      await _prepareStreamAsset(asset);
+      return _localStreamUrlFor(asset);
+    } catch (_) {
+      await download;
+      return null;
+    }
   }
 
   /// 队列预热用：歌词、原唱、伴奏和视频都并发启动下载，调用方不等待。
@@ -1035,6 +1080,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       }
       state.lastError = null;
       state.complete = false;
+      final bufferAudio = _canStreamAudio(asset);
       final operation = await worker.startDownload(
         url: url,
         localPath: localPath,
@@ -1042,7 +1088,7 @@ class PlaybackAssetCache extends ChangeNotifier {
         readyBytes: _videoReadyBytes,
         isVideo: asset.type == MediaAssetType.video,
         onProgress: (progress) {
-          _applyIoProgress(state, progress);
+          _applyIoProgress(state, progress, bufferAudio: bufferAudio);
         },
       );
       _ioMetrics.preemptionHandlerRegistered();
@@ -1075,13 +1121,18 @@ class PlaybackAssetCache extends ChangeNotifier {
 
   void _applyIoProgress(
     _DownloadState state,
-    MediaIoWorkerProgress progress,
-  ) {
+    MediaIoWorkerProgress progress, {
+    bool bufferAudio = false,
+  }) {
     state.totalLength = progress.totalLength;
     state.downloadedBytes = progress.downloadedBytes;
     state.persistedBytes = progress.persistedBytes;
     state.markSample(progress.persistedBytes);
-    if (progress.available) state.markAvailable();
+    final ready = bufferAudio
+        ? (progress.totalLength ?? 0) > progress.persistedBytes &&
+            progress.persistedBytes >= _audioReadyBytes
+        : progress.available;
+    if (ready) state.markAvailable();
     _notifyProgressListeners();
   }
 

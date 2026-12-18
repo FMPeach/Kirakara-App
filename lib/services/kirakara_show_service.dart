@@ -361,11 +361,12 @@ class KirakaraShowService extends ChangeNotifier {
   }) async {
     try {
       final isExternal = item.song.isExternal;
+      Map<MediaAssetType, String> audioStreams = const {};
 
       // 外链 DASH 同样进入播放周期缓存：视频渐进，音频完整落盘。
       if (_assetCache != null) {
         _assetCache.validateRequiredPlaybackAssets(item.song);
-        await _assetCache.ensurePlaybackAssets(item.song);
+        audioStreams = await _assetCache.prepareCurrentSong(item.song);
       }
       if (!_isCurrentPreparation(item, generation)) return;
 
@@ -405,9 +406,11 @@ class KirakaraShowService extends ChangeNotifier {
         }
       }
 
-      final vocalPath = _existingPathFor(item.song, MediaAssetType.vocal);
+      final vocalPath = _existingPathFor(item.song, MediaAssetType.vocal) ??
+          audioStreams[MediaAssetType.vocal];
       final accompanimentPath =
-          _existingPathFor(item.song, MediaAssetType.accompaniment);
+          _existingPathFor(item.song, MediaAssetType.accompaniment) ??
+              audioStreams[MediaAssetType.accompaniment];
       if (!isExternal && (vocalPath == null || accompanimentPath == null)) {
         throw PlaybackAssetDownloadException(
           songId: item.song.id,
@@ -720,6 +723,21 @@ class KirakaraShowService extends ChangeNotifier {
         }
       }
       var loaded = path.isNotEmpty && await loadVideo(path);
+      if (!loaded &&
+          Platform.isMacOS &&
+          (_isHttpPath(vocalPath ?? '') ||
+              _isHttpPath(accompanimentPath ?? '')) &&
+          generation == _prepareGeneration &&
+          _started &&
+          cache != null &&
+          song != null) {
+        await cache.ensurePlaybackAssets(song);
+        if (generation != _prepareGeneration || !_started) return false;
+        vocalPath = _existingPathFor(song, MediaAssetType.vocal);
+        accompanimentPath = _existingPathFor(song, MediaAssetType.accompaniment);
+        if (vocalPath == null || accompanimentPath == null) return false;
+        loaded = await loadVideo(path);
+      }
       if (!loaded &&
           (Platform.isMacOS || Platform.isAndroid) &&
           _isHttpPath(videoPath) &&
