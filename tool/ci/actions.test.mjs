@@ -67,6 +67,34 @@ test('a missing Android artifact cannot fall back to Windows', async () => {
   await assert.rejects(selectDependencies(config, get, 'android-arm64-v8a'), /missing\/expired/);
 });
 
+function partialRerun(uploaded, previous = {}) {
+  const { get } = fixture({ run_attempt: 3, run_started_at: '2026-12-18T15:02:55Z' },
+    { created_at: uploaded });
+  return async path => {
+    const number = Number(path.match(/\/attempts\/(\d+)$/)?.[1]);
+    if (!number) return get(path);
+    return { id: 42, head_sha: commit, run_attempt: number, conclusion: 'failure',
+      run_started_at: number === 2 ? '2026-12-18T14:47:31Z' : '2026-12-18T14:22:25Z', ...previous };
+  };
+}
+
+test('partial reruns keep the actual producer attempt for each artifact of the same run', async () => {
+  for (const [time, attempt] of [['14:25:21', '1'], ['14:47:31', '2'], ['15:03:27', '3']]) {
+    const selected = await resolveComponent(spec, partialRerun(`2026-12-18T${time}Z`), '42');
+    assert.equal(selected.runId, '42');
+    assert.equal(selected.commit, commit);
+    assert.equal(selected.runAttempt, attempt);
+  }
+});
+
+test('partial reruns reject untraceable artifacts and attempts from another run or commit', async () => {
+  for (const get of [partialRerun(undefined), partialRerun('2026-12-18T14:00:00Z'),
+    partialRerun('2026-12-18T14:25:21Z', { id: 43 }),
+    partialRerun('2026-12-18T14:25:21Z', { head_sha: 'b'.repeat(40) })]) {
+    await assert.rejects(resolveComponent(spec, get), /identify the build attempt/);
+  }
+});
+
 test('manual request builds even without a version change', () => {
   assert.equal(shouldBuild('workflow_dispatch', {}, {}), true);
 });

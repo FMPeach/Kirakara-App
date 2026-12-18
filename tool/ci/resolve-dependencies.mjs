@@ -26,6 +26,21 @@ export function checkRuntimeLocks(readJson) {
   if (missing.length) throw new Error(`Clean-runner packages are not configured: ${missing.map(([name]) => name).join('; ')}. Publish/configure existing verified packages; CI will not rebuild IMEs or copy a developer .kfe.`);
 }
 
+// A partial rerun keeps artifacts from jobs that already passed. The run's
+// latest attempt is not necessarily the one recorded in their manifests.
+async function artifactAttempt(base, run, artifact, get) {
+  if (run.run_attempt === 1) return 1;
+  const uploaded = Date.parse(artifact.created_at);
+  for (let n = run.run_attempt; n >= 1; n--) {
+    const attempt = n === run.run_attempt ? run : await get(`${base}/runs/${run.id}/attempts/${n}`);
+    const started = Date.parse(attempt.run_started_at);
+    if (attempt.id !== run.id || attempt.head_sha !== run.head_sha || attempt.run_attempt !== n ||
+        !Number.isFinite(started) || !Number.isFinite(uploaded)) break;
+    if (uploaded >= started) return n;
+  }
+  throw new Error(`Cannot identify the build attempt for artifact ${artifact.id} in run ${run.id}.`);
+}
+
 export async function resolveComponent(spec, get, override) {
   if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(spec.repository) ||
       !/^[A-Za-z0-9_.-]+\.ya?ml$/.test(spec.workflow) ||
@@ -56,8 +71,9 @@ export async function resolveComponent(spec, get, override) {
     throw new DependencyResolutionError('artifact-unavailable',
       `Artifact ${spec.artifact} is missing/expired in run ${run.id}; rebuild the dependency. No older build will be substituted.`);
   }
+  const runAttempt = await artifactAttempt(base, run, matches[0], get);
   return { source: 'actions', repository: spec.repository, branch: spec.branch, workflow: spec.workflow,
-    runId: String(run.id), commit: run.head_sha, runAttempt: String(run.run_attempt),
+    runId: String(run.id), commit: run.head_sha, runAttempt: String(runAttempt),
     artifactId: String(matches[0].id), artifactName: matches[0].name, url: run.html_url };
 }
 
@@ -143,7 +159,7 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,
     `## Selected prebuilt dependencies\n\n${Object.values(selected).map(value => value.source === 'release'
       ? `- ${value.repository}: [Release ${value.releaseTag}](${value.url}), asset \`${value.assetName}\``
-      : `- ${value.repository}: [run ${value.runId}](${value.url}), commit \`${value.commit}\``).join('\n')}\n`);
+      : `- ${value.repository}: [run ${value.runId}](${value.url}), attempt ${value.runAttempt}, commit \`${value.commit}\``).join('\n')}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
