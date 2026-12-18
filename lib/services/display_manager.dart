@@ -73,10 +73,12 @@ class DisplayInfo {
 class DisplayManager extends ChangeNotifier {
   DisplayManager({
     NativeWindowService nativeWindowService = const NativeWindowService(),
+    this.supportsIndependentStage = true,
   })  : _nativeWindowService = nativeWindowService,
         _displays = [DisplayInfo.primaryFallback()];
 
   final NativeWindowService _nativeWindowService;
+  final bool supportsIndependentStage;
 
   List<DisplayInfo> _displays;
   DisplayMode _mode = DisplayMode.singleScreen;
@@ -116,6 +118,7 @@ class DisplayManager extends ChangeNotifier {
   }
 
   Future<void> detectDisplays() async {
+    if (!supportsIndependentStage) return;
     final nativeDisplays = await _nativeWindowService.getDisplays();
     final displays = <DisplayInfo>[];
     for (var i = 0; i < nativeDisplays.length; i++) {
@@ -149,6 +152,7 @@ class DisplayManager extends ChangeNotifier {
   }
 
   Future<void> openStageWindow({bool preview = true}) async {
+    if (!supportsIndependentStage) return;
     _stagePreviewVisible = preview;
     _mode = preview ? DisplayMode.previewWindow : DisplayMode.dualScreen;
     notifyListeners();
@@ -161,6 +165,7 @@ class DisplayManager extends ChangeNotifier {
   }
 
   Future<void> savePreference(DisplayMode mode) async {
+    if (!supportsIndependentStage) return;
     _mode = mode;
     notifyListeners();
   }
@@ -169,6 +174,7 @@ class DisplayManager extends ChangeNotifier {
 
   /// 启动显示器热插拔监听。应在 App 初始化后调用一次。
   void startHotPlugDetection() {
+    if (!supportsIndependentStage) return;
     _nativeWindowService.setDisplayChangeHandler(_onNativeDisplayChange);
   }
 

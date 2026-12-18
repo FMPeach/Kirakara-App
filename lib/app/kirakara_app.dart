@@ -147,7 +147,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
       assetCache: _assetCache,
       slotManager: _slotManager,
     )..start(engine: widget.androidShow);
-    displayManager = DisplayManager();
+    displayManager = DisplayManager(supportsIndependentStage: !Platform.isAndroid);
     castService = CastService();
     lanServer = LanServer(
       queueService: queueService,
