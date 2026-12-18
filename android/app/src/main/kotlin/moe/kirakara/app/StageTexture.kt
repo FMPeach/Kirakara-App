@@ -24,7 +24,7 @@ internal object NativeStage {
 // Allocated on the native GL thread. The listener never calls into the engine.
 internal class VideoInput(name: Int) {
     companion object {
-        @JvmStatic fun hardwareAvc(width: Int, height: Int): String? {
+        @JvmStatic fun hardwareAvc(width: Int, height: Int, fps: Int): String? {
             val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
             return codecs.firstOrNull { codec ->
                 codec.isEncoder && codec.isHardwareAccelerated && !codec.isAlias &&
@@ -36,8 +36,8 @@ internal class VideoInput(name: Int) {
                         val step = video.heightAlignment
                         val aligned = ((height + step - 1) / step) * step
                         caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) &&
-                            (video.areSizeAndRateSupported(width, height, 30.0) ||
-                                video.areSizeAndRateSupported(width, aligned, 30.0))
+                            (video.areSizeAndRateSupported(width, height, fps.toDouble()) ||
+                                video.areSizeAndRateSupported(width, aligned, fps.toDouble()))
                     }.getOrDefault(false)
             }?.name
         }
