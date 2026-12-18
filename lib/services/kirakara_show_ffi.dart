@@ -46,6 +46,7 @@ final class ShowHostStageOverlayStateNative extends Struct {
 typedef ShowHostHandle = Pointer<Void>;
 
 typedef CreateNative = ShowHostHandle Function();
+typedef CreateWithFontDirectoryNative = ShowHostHandle Function(Pointer<Utf16>);
 typedef DestroyNative = Void Function(ShowHostHandle);
 typedef LoadNative = Bool Function(
   ShowHostHandle,
@@ -289,11 +290,16 @@ bool _invokeSynchronousShowLoad(_ShowLoadJob job) {
 // ── KirakaraShowFFI ───────────────────────────────────────────────
 
 class KirakaraShowFFI {
+  static const _createWithFonts = 'show_host_create_with_font_directory';
+
   static Future<KirakaraShowFFI> openAndroid() async {
     final library = await openAndroidStage();
     final KirakaraShowFFI engine;
     try {
-      engine = KirakaraShowFFI._(androidStageLibraryName, library);
+      final fonts = library.providesSymbol(_createWithFonts)
+          ? await prepareAndroidShowFonts()
+          : null;
+      engine = KirakaraShowFFI._(androidStageLibraryName, library, fonts);
     } catch (_) {
       library.close();
       rethrow;
@@ -319,11 +325,15 @@ class KirakaraShowFFI {
     return KirakaraShowFFI._(
       resolvedPath,
       DynamicLibrary.open(resolvedPath),
+      fontDirectoryPath(),
     );
   }
 
-  KirakaraShowFFI._(this._dllPath, this._dylib) {
+  KirakaraShowFFI._(this._dllPath, this._dylib, String? fonts) {
     _bind();
+    _handle = _createHost(fonts);
+    if (_handle == nullptr) throw StateError('Show session creation failed');
+    audienceHud = AudienceHudFFI(_dylib, _handle);
   }
 
   final String _dllPath;
@@ -331,7 +341,6 @@ class KirakaraShowFFI {
   late final ShowHostHandle _handle;
   late final AudienceHudFFI audienceHud;
 
-  late final _Create _create;
   late final _Destroy _destroy;
   late final _Load _load;
   _LoadWithClock? _loadWithClock;
@@ -369,8 +378,16 @@ class KirakaraShowFFI {
   int get height => _height;
   int get nativeHandleAddress => _handle.address;
 
+  ShowHostHandle _createHost(String? fonts) {
+    if (fonts == null || !_dylib.providesSymbol(_createWithFonts)) {
+      return _dylib.lookupFunction<CreateNative, _Create>('show_host_create')();
+    }
+    final create = _dylib.lookupFunction<CreateWithFontDirectoryNative,
+        ShowHostHandle Function(Pointer<Utf16>)>(_createWithFonts);
+    return using((arena) => create(fonts.toNativeUtf16(allocator: arena)));
+  }
+
   void _bind() {
-    _create = _dylib.lookupFunction<CreateNative, _Create>('show_host_create');
     _destroy =
         _dylib.lookupFunction<DestroyNative, _Destroy>('show_host_destroy');
     _load = _dylib.lookupFunction<LoadNative, _Load>('show_host_load');
@@ -482,10 +499,6 @@ class KirakaraShowFFI {
     } on ArgumentError {
       _setIdleBackgroundImage = null;
     }
-
-    _handle = _create();
-    if (_handle == nullptr) throw StateError('Show session creation failed');
-    audienceHud = AudienceHudFFI(_dylib, _handle);
   }
 
   bool load(
@@ -638,15 +651,18 @@ class KirakaraShowFFI {
   int get castStreamPort => _getCastStreamPort?.call(_handle) ?? 0;
   void stopCastStream() => _stopCastStream?.call(_handle);
 
-  /// The App packages the still separately from Show's DLL.
-  static String idleBackgroundImagePath({String? executablePath}) =>
+  static String _resourcePath(String name, String? executablePath) =>
       File(executablePath ?? Platform.resolvedExecutable)
           .parent
           .uri
-          .resolve(Platform.isMacOS && executablePath == null
-              ? '../Resources/idle-background.png'
-              : 'data/idle-background.png')
+          .resolve(Platform.isMacOS ? '../Resources/$name' : 'data/$name')
           .toFilePath();
+
+  static String fontDirectoryPath({String? executablePath}) =>
+      _resourcePath('fonts', executablePath);
+
+  static String idleBackgroundImagePath({String? executablePath}) =>
+      _resourcePath('idle-background.png', executablePath);
 
   /// Empty/null restores the plain background. Older Show builds keep their
   /// existing idle screen when this optional entry point is unavailable.

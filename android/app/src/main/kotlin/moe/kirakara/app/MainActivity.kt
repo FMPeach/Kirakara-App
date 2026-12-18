@@ -9,6 +9,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
@@ -57,6 +58,12 @@ class MainActivity : FlutterActivity() {
         windowChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kirakara/window")
         windowChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
+                "prepareShowFonts" -> {
+                    val app = applicationContext
+                    thread(name = "Kirakara fonts") {
+                        result.success(runCatching { prepareShowFonts(app) }.getOrNull())
+                    }
+                }
                 "getAppVersion" -> result.success(BuildConfig.VERSION_NAME)
                 "getAppInfo" -> result.success(mapOf(
                     "name" to getString(R.string.app_name),

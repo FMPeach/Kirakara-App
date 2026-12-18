@@ -4,6 +4,17 @@ import 'package:flutter/services.dart';
 
 const androidStageLibraryName = 'libshow_host.so';
 
+Future<String?> prepareAndroidShowFonts() async {
+  try {
+    return await const MethodChannel('kirakara/window')
+        .invokeMethod<String>('prepareShowFonts');
+  } on PlatformException {
+    return null;
+  } on MissingPluginException {
+    return null;
+  }
+}
+
 /// Keep JNI and Dart on the same Android linker namespace and Show instance.
 Future<DynamicLibrary> openAndroidStage() async {
   const channel = MethodChannel('kirakara/stage_texture');
