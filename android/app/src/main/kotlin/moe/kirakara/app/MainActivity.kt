@@ -37,7 +37,29 @@ class MainActivity : FlutterActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemBars()
+        if (hasFocus) {
+            hideSystemBars()
+            policy?.lan?.onFocus()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        policy?.lan?.setForeground(true)
+    }
+
+    override fun onPause() {
+        policy?.lan?.setForeground(false)
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LanNetwork.WIFI_NAME_REQUEST) policy?.lan?.refreshAccess()
     }
 
     private fun hideSystemBars() {
@@ -58,6 +80,12 @@ class MainActivity : FlutterActivity() {
         windowChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kirakara/window")
         windowChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
+                "getLanNetworkInfo" -> result.success(policy?.lan?.read(call.arguments as? String))
+                "shouldRequestWifiName" -> result.success(policy?.lan?.shouldRequest() == true)
+                "requestWifiName" -> {
+                    policy?.lan?.requestPermission()
+                    result.success(null)
+                }
                 "prepareShowFonts" -> {
                     val app = applicationContext
                     thread(name = "Kirakara fonts") {

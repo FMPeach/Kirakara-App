@@ -24,6 +24,7 @@ class AudienceOverlayService {
       this.announcementSink}) {
     settings.addListener(_sync);
     lan.qrImages.addListener(_sync);
+    lan.onNetworkInfoChanged = _sync;
     queue.addListener(_sync);
     playback.addListener(_onPlaybackChanged);
     sink?.onLanChanged = _networkChanged;
@@ -164,6 +165,7 @@ class AudienceOverlayService {
     _disposed = true;
     settings.removeListener(_sync);
     lan.qrImages.removeListener(_sync);
+    lan.onNetworkInfoChanged = null;
     queue.removeListener(_sync);
     playback.removeListener(_onPlaybackChanged);
     sink?.onLanChanged = null;

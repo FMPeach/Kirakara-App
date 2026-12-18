@@ -8,11 +8,6 @@ import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.net.ConnectivityManager
-import android.net.LinkProperties
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
@@ -25,11 +20,9 @@ import io.flutter.plugin.common.MethodChannel
 internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "kirakara/android_session")
     private val audio = activity.getSystemService(AudioManager::class.java)
-    private val connectivity = activity.getSystemService(ConnectivityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var castActive = false
     private var held = false
-    private var listening = false
     private var closed = false
     private var multicast: WifiManager.MulticastLock? = null
     private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -53,16 +46,8 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
                 channel.invokeMethod("loss", null)
         }
     }
-    private val refresh = Runnable {
+    val lan = LanNetwork(activity, handler) {
         if (!closed) channel.invokeMethod("network", null)
-    }
-    private val network = object : ConnectivityManager.NetworkCallback() {
-        fun changed() {
-            handler.removeCallbacks(refresh)
-            handler.postDelayed(refresh, 300)
-        }
-        override fun onLost(network: Network) = changed()
-        override fun onLinkPropertiesChanged(network: Network, props: LinkProperties) = changed()
     }
 
     init {
@@ -70,13 +55,6 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
         if (Build.VERSION.SDK_INT >= 33)
             activity.registerReceiver(noisy, filter, Context.RECEIVER_NOT_EXPORTED)
         else activity.registerReceiver(noisy, filter)
-        try {
-            val lan = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build()
-            connectivity.registerNetworkCallback(lan, network, handler)
-            listening = true
-        } catch (_: SecurityException) { /* Local playback remains available. */ }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "request" -> {
@@ -129,8 +107,7 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
         setCastActive(false)
         setMulticast(false)
         release()
-        handler.removeCallbacks(refresh)
-        if (listening) connectivity.unregisterNetworkCallback(network)
+        lan.close()
         activity.unregisterReceiver(noisy)
         channel.setMethodCallHandler(null)
     }

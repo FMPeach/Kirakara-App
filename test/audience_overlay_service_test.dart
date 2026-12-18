@@ -11,6 +11,7 @@ import 'package:kirakara_app/domain/stage_overlay_state.dart';
 import 'package:kirakara_app/services/audience_hud_ffi.dart';
 import 'package:kirakara_app/services/audience_overlay_service.dart';
 import 'package:kirakara_app/services/bilibili_account_service.dart';
+import 'package:kirakara_app/services/lan_network_info.dart';
 import 'package:kirakara_app/services/lan_server.dart';
 import 'package:kirakara_app/services/phone_order_qr_service.dart';
 import 'package:kirakara_app/services/playback_service.dart';
@@ -22,6 +23,8 @@ class _Sink implements AudienceHudSink {
   @override
   void Function()? onLanChanged;
   int states = 0;
+  String networkName = '';
+  bool networkIsWifi = false;
   PhoneOrderQrImage? image;
   List<AudienceQueueEntry> queue = [];
   AudienceQueueEntry? current;
@@ -45,6 +48,8 @@ class _Sink implements AudienceHudSink {
       List<AudienceQueueEntry> entries,
       {bool wifi = false, AudienceQueueEntry? current}) {
     states++;
+    networkName = network;
+    networkIsWifi = wifi;
     options = value;
     queue = List.of(entries);
     this.current = current;
@@ -77,12 +82,14 @@ void main() {
           pngBytes: Uint8List.fromList([1]));
     });
     addTearDown(images.dispose);
+    var network = const LanNetworkInfo(name: '局域网连接', wifi: true);
     final lan = LanServer(
         queueService: queue,
         searchService: SearchService(db: db),
         playbackService: playback,
         bilibiliAccountService: account,
         bindAddress: InternetAddress.loopbackIPv4,
+        networkInfoResolver: (_) async => network,
         qrImages: images);
     final settings = SettingsService(
         initialCacheDirectoryPath: dir.path,
@@ -213,6 +220,20 @@ void main() {
 
     await lan.start(port: 0);
     addTearDown(lan.stop);
+    await images.updateEndpoint(lan.localUri);
+    final originalImage = sink.image;
+    final beforeName = sink.states;
+    final beforeGenerations = generations;
+    expect(originalImage, isNotNull);
+    expect(sink.networkName, '局域网连接');
+    expect(sink.networkIsWifi, isTrue);
+    network = const LanNetworkInfo(name: '客厅 Wi-Fi', wifi: true);
+    await lan.refreshAddress();
+    await lan.refreshAddress();
+    expect(sink.networkName, '客厅 Wi-Fi');
+    expect(sink.states, beforeName + 1);
+    expect(sink.image, same(originalImage));
+    expect(generations, beforeGenerations);
     await remote('pause');
     await remote('play');
     await remote('next');
@@ -339,5 +360,6 @@ void main() {
     expect(sink.states, beforeDispose);
     expect(sink.actions.length, actionCount);
     expect(sink.onLanChanged, isNull);
+    expect(lan.onNetworkInfoChanged, isNull);
   });
 }

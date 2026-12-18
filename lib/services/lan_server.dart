@@ -51,7 +51,8 @@ class LanServer {
   final PhoneOrderQrService qrImages;
   final Future<LanNetworkInfo?> Function(String)? _networkInfoResolver;
   LanNetworkInfo? _networkInfo;
-  String get networkName => _networkInfo?.name ?? '局域网连接';
+  void Function()? onNetworkInfoChanged;
+  String get networkName => _networkInfo?.name ?? LanNetworkInfo.fallbackName;
   bool get networkIsWifi => _networkInfo?.wifi ?? false;
   int _addressRevision = 0;
 
@@ -79,8 +80,14 @@ class LanServer {
     final network =
         address == null ? null : await _networkInfoResolver?.call(address);
     if (_server != server || revision != _addressRevision) return;
+    final previous = (networkName, networkIsWifi);
     _lanIp = address;
     _networkInfo = network;
+    // Permission or SSID changes can leave the QR endpoint (and image) intact.
+    if (previous != (networkName, networkIsWifi) &&
+        qrImages.endpoint == localUri) {
+      onNetworkInfoChanged?.call();
+    }
     unawaited(qrImages.updateEndpoint(localUri));
   }
 

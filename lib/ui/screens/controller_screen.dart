@@ -20,6 +20,7 @@ import '../../services/cast_service.dart';
 import '../../services/dlna/dlna_device.dart';
 import '../../services/display_manager.dart';
 import '../../services/kirakara_show_service.dart';
+import '../../services/lan_network_info.dart';
 import '../../services/lan_server.dart';
 import '../../services/native_window_service.dart';
 import '../../services/playback_asset_cache.dart';
@@ -97,6 +98,35 @@ class _ControllerScreenState extends State<ControllerScreen> {
     super.initState();
     _startLanServer();
     _loadControllerFullscreenState();
+    if (Platform.isAndroid) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(LanNetworkInfo.requestWifiNamePermission(_explainWifiName));
+        }
+      });
+    }
+  }
+
+  Future<bool> _explainWifiName() async {
+    if (!mounted) return false;
+    // A system toast can truncate the explanation to two lines on Android 12+.
+    final notice = ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      behavior: SnackBarBehavior.floating,
+      duration: Duration(seconds: 5),
+      width: 1560,
+      backgroundColor: KiraColors.surface3,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(16))),
+      content: Text(
+        '为了在投屏时显示当前网络状态和 Wi-Fi 名称（SSID），Kirakara 需要精确定位权限。\n'
+        '此权限仅用于读取当前网络信息，不获取你的地理位置，也不扫描附近的 Wi-Fi。\n'
+        '拒绝后将显示“局域网连接”，投屏和点歌仍可正常使用。',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: KiraColors.text, fontSize: 30, height: 1.4),
+      ),
+    ));
+    await notice.closed;
+    return mounted;
   }
 
   Future<void> _loadControllerFullscreenState() async {
