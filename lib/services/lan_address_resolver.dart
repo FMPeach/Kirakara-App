@@ -75,7 +75,9 @@ class LanAddressResolver {
         includeLinkLocal: false,
       );
       return selectIpv4Candidates(
-        interfaces.expand(
+        interfaces.where((interface) => !Platform.isAndroid ||
+            RegExp(r'^(wlan|eth|ap|softap|rndis|swlan|usb)\d*$', caseSensitive: false)
+                .hasMatch(interface.name)).expand(
           (interface) => interface.addresses.map(
             (address) => LanAddressCandidate(
               interfaceName: interface.name,

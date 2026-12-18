@@ -10,6 +10,7 @@ import '../data/catalog/catalog_endpoint_selector.dart';
 import '../data/local_db/local_database.dart';
 import '../engine/kirakara_stage_renderer.dart';
 import '../engine/stage_renderer.dart';
+import '../services/android_playback_policy.dart';
 import '../services/bilibili_account_service.dart';
 import '../services/bilibili_resolver.dart';
 import '../services/audience_overlay_service.dart';
@@ -67,6 +68,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
   late final BilibiliAccountService bilibiliAccountService;
   late final KirakaraShowService kirakaraShowService;
   late final StageRenderer stageRenderer;
+  AndroidPlaybackPolicy? _androidSession;
 
   @override
   void initState() {
@@ -164,11 +166,14 @@ class _KirakaraAppState extends State<KirakaraApp> {
         lan: lanServer,
         sink: kirakaraShowService.audienceHud,
         announcementSink: kirakaraShowService.setStageOverlayState);
-    // 热插拔：插入第二屏后自动开双屏
-    displayManager.onStageDisplayAttached = _onStageDisplayHotPlugged;
-    unawaited(_initializeDisplayOutput());
-    // 启动后开始监听 WM_DISPLAYCHANGE
-    displayManager.startHotPlugDetection();
+    if (Platform.isAndroid) {
+      _androidSession = AndroidPlaybackPolicy(
+          playbackService, kirakaraShowService, lanServer, castService);
+    } else {
+      displayManager.onStageDisplayAttached = _onStageDisplayHotPlugged;
+      unawaited(_initializeDisplayOutput());
+      displayManager.startHotPlugDetection();
+    }
     unawaited(_syncCatalog());
   }
 
@@ -232,6 +237,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
 
   @override
   void dispose() {
+    _androidSession?.dispose();
     _audienceOverlay.dispose();
     castService.dispose();
     unawaited(kirakaraShowService.dispose());

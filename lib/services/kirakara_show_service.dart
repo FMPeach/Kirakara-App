@@ -26,6 +26,7 @@ class KirakaraShowService extends ChangeNotifier {
         _slotManager = slotManager;
 
   final PlaybackService _playbackService;
+  bool Function(VoidCallback retry)? authorizePlayback;
   final PlaybackAssetCache? _assetCache;
   final PlaybackSlotManager? _slotManager;
   KirakaraShowFFI? _ffi;
@@ -192,6 +193,9 @@ class KirakaraShowService extends ChangeNotifier {
       return;
     }
 
+    if (state.isPlaying && authorizePlayback?.call(_syncWithPlayback) == false) {
+      return;
+    }
     if (_loadedItemId != item.id || _loadedSongId != item.song.id) {
       // A replay requested while the item is still loading is naturally
       // satisfied by that initial load, which already starts at its title.
@@ -203,6 +207,11 @@ class KirakaraShowService extends ChangeNotifier {
     _syncAudioTrack(ffi, state);
     if (_lastReplayRevision != _playbackService.replayRevision) {
       _lastReplayRevision = _playbackService.replayRevision;
+      if (authorizePlayback != null && !state.isPlaying) {
+        ffi.pause();
+        _lastPlaying = false;
+        return;
+      }
       _replayCurrentProgram(ffi);
       return;
     }
