@@ -35,13 +35,19 @@ Android 和 macOS 请保留库旁边的 `component-manifest.json`。临时换包
 
 ### Android
 
-在 Windows 开发机上准备好 JDK 和 Android SDK 后，使用 `flutterw.cmd` 构建，搭配官方 Android Engine：
+在 Windows 上准备好 [Android 开发环境](docs/开发环境.md#android-arm64-v8a)，按上表指定 `libshow_host.so`。
+连接已开启 USB 调试的设备，在仓库根目录构建并安装 APK：
 
 ```powershell
 .\flutterw.cmd build apk --release --target-platform android-arm64 --split-debug-info=build/symbols/android
+adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
-环境要求和安装步骤见 [Android 构建](android/README.md)。
+`flutterw.cmd` 使用官方 Android Engine，APK 采用本地开发签名。
+应用横屏全屏运行，主控和弹窗按 1920×1080 画布等比缩放。点歌面板保留英文和数字键盘，点击搜索框可使用系统输入法。
+
+本机播放时，视频和字幕显示在点歌界面。投屏后，观众画面送往接收端，停止投屏即可回到本机预览。
+系统镜像仍按单屏处理。应用切到后台会暂停本机播放并断开投屏。
 
 ### macOS
 

@@ -33,7 +33,21 @@ Copy-Item .\config\kirakara.local.example.json `
 项目仍在开发中。如果某项运行资源尚未公开，可以先参与不依赖完整播放链路的部分，或在 Issue 中说明想要调试的功能。
 
 使用 VS Code 时，从“终端 → 运行任务”选择
-“Kirakara：运行 main.dart（flutterw）”；也可以直接按 `Ctrl+Shift+B`。这项任务面向 Windows，其他平台请使用 [Android 构建指南](android/README.md)或 [macOS 构建命令](README.md#macos)。
+“Kirakara：运行 main.dart（flutterw）”；也可以直接按 `Ctrl+Shift+B`。这项任务面向 Windows，其他平台请参阅 [Android 构建与安装](README.md#android)或 [macOS 构建命令](README.md#macos)。
+
+## 配置 Android 宿主库
+
+解压 `kirakara-show-android-arm64-v8a` 附件，或使用 Show 在本机生成的 `build/prebuilt/android-arm64-v8a`。
+在 `config/kirakara.local.json` 中填入库文件的完整路径。已有其他平台配置时，只需添加 `android` 字段：
+
+```json
+{
+  "schemaVersion": 1,
+  "android": { "showHostSo": "D:/prebuilt/kirakara-show-android-arm64-v8a/libshow_host.so" }
+}
+```
+
+APK 和应用内「关于」的版本号都取自 [config/package.json](config/package.json)。
 
 ## 打包 Windows 版本
 
