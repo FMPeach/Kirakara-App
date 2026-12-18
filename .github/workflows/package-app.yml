@@ -122,3 +122,54 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 7
+
+  macos:
+    needs: prepare
+    # A missing Windows-only dependency must not block a requested macOS build.
+    if: ${{ !cancelled() && needs.prepare.outputs.build == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 选择同一次 Show 构建的 macOS 组件
+        id: dependencies
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDENCY_ARTIFACTS_TOKEN || github.token }}
+          SHOW_RUN_ID: ${{ needs.prepare.outputs.show && fromJSON(needs.prepare.outputs.show).runId || inputs.show_run_id }}
+        run: node tool/ci/resolve-dependencies.mjs --target macos-arm64
+      - name: 下载已编译的 Show 动态库
+        uses: actions/download-artifact@v4
+        with:
+          repository: ${{ fromJSON(steps.dependencies.outputs.show).repository }}
+          run-id: ${{ fromJSON(steps.dependencies.outputs.show).runId }}
+          artifact-ids: ${{ fromJSON(steps.dependencies.outputs.show).artifactId }}
+          merge-multiple: true
+          github-token: ${{ secrets.DEPENDENCY_ARTIFACTS_TOKEN || github.token }}
+          path: build/actions-test/show/
+      - name: 校验 Show 组件并设置动态库路径
+        shell: pwsh
+        run: >-
+          ./tool/ci/verify-components.ps1
+          -Target macos-arm64
+          -ShowDirectory build/actions-test/show
+          -SelectionPath build/actions-test/dependencies.json
+      - name: 构建 Apple Silicon 应用
+        env:
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: '-'
+        run: |
+          ./flutterw.sh pub get
+          ./flutterw.sh build macos --release
+      - name: 验证并归档 macOS 应用
+        run: |
+          app="$PWD/build/macos/Build/Products/Release/kirakara_app.app"
+          bash tool/ci/verify-macos-app.sh "$app"
+          mkdir -p build/releases
+          ditto -c -k --keepParent "$app" build/releases/Kirakara-macos-arm64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/releases/Kirakara-macos-arm64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

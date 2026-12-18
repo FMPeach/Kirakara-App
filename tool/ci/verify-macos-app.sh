@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+
+fail() { echo "macOS package: $*" >&2; exit 1; }
+app=$1
+source_dylib=${KIRAKARA_SHOW_HOST_DYLIB:?Missing verified Show library}
+plist="$app/Contents/Info.plist"
+[[ -f "$plist" ]] || fail "Missing $plist"
+[[ $(plutil -extract LSMinimumSystemVersion raw -o - "$plist") == 13.0 ]] ||
+  fail "Expected a macOS 13.0 deployment target"
+main="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw -o - "$plist")"
+host="$app/Contents/Frameworks/libshow_host.dylib"
+[[ -x "$main" && -f "$host" && ! -L "$host" ]] || fail "Missing executable or embedded Show library"
+
+for binary in "$main" "$host"; do
+  file "$binary"
+  [[ $(lipo -archs "$binary") == arm64 ]] || fail "Expected arm64 only: $binary"
+  otool -L "$binary" | awk '
+    { print }
+    NR > 1 && $1 !~ /^(@(rpath|loader_path|executable_path)\/|\/System\/Library\/|\/usr\/lib\/)/ { bad=1 }
+    END { exit bad }
+  ' || fail "Unexpected linked dependency in $binary"
+done
+
+codesign --verify --strict --verbose=2 "$host"
+codesign --verify --deep --strict --verbose=2 "$app"
+
+# Xcode signs the embedded copy. Compare all other bytes, leaving both originals intact.
+if ! cmp -s "$source_dylib" "$host"; then
+  scratch=$(mktemp -d)
+  trap 'rm -f "$scratch/source" "$scratch/embedded"; rmdir "$scratch"' EXIT
+  cp "$source_dylib" "$scratch/source"
+  cp "$host" "$scratch/embedded"
+  if codesign -d "$scratch/source" 2>/dev/null; then
+    codesign --remove-signature "$scratch/source"
+  fi
+  codesign --remove-signature "$scratch/embedded"
+  cmp "$scratch/source" "$scratch/embedded" || fail "Bundled Show differs from the verified artifact"
+fi
+
+# Resolve the same Frameworks path as the Runner, without starting the UI or creating a host.
+KIRAKARA_BUNDLE="$app" xcrun swift -e '
+  import Foundation
+  import Darwin
+  let bundle = Bundle(path: ProcessInfo.processInfo.environment["KIRAKARA_BUNDLE"]!)!
+  let path = bundle.privateFrameworksURL!.appendingPathComponent("libshow_host.dylib").path
+  guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else {
+    fatalError(String(cString: dlerror()))
+  }
+  for name in ["show_host_create", "show_host_copy_preview"] {
+    guard dlsym(handle, name) != nil else { fatalError("Missing Show symbol: \(name)") }
+  }
+  print("Verified Show: \(path)")
+'

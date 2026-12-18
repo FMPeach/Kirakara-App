@@ -19,6 +19,7 @@ LICENSE text eol=lf
 CMakeLists.txt text eol=lf
 *.ps1 text eol=lf
 *.psm1 text eol=lf
+*.sh text eol=lf
 *.patch text eol=lf whitespace=-blank-at-eol
 *.cmd text eol=crlf
 *.bat text eol=crlf
