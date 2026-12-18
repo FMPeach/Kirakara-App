@@ -30,14 +30,30 @@ Kirakara-App 支持 Windows x64、Android arm64-v8a 和搭载 Apple Silicon 的 
 Android 和 macOS 请保留库旁边的 `component-manifest.json`。临时换包时，可以用环境变量
 `KIRAKARA_SHOW_HOST_DLL`、`KIRAKARA_SHOW_HOST_SO` 或 `KIRAKARA_SHOW_HOST_DYLIB` 覆盖对应文件路径。
 
+三个平台使用 [engine.lock.json](engine/engine.lock.json) 锁定的 Flutter SDK。
+首次运行时，脚本会将 SDK 准备到仓库的 `.kfe/`。只有 Windows 版使用 Kirakara 定制的 Flutter Engine。
+
 ### Android
 
-准备 Flutter、JDK 和 Android SDK，详见 [Android 构建](android/README.md)。
+在 Windows 开发机上准备好 JDK 和 Android SDK 后，使用 `flutterw.cmd` 构建，搭配官方 Android Engine：
+
+```powershell
+.\flutterw.cmd build apk --release --target-platform android-arm64 --split-debug-info=build/symbols/android
+```
+
+环境要求和安装步骤见 [Android 构建](android/README.md)。
 
 ### macOS
 
-准备 Xcode 和 Flutter，在 App 根目录运行 `flutter pub get` 和 `flutter build macos --release`。
-Xcode 会校验 `libshow_host.dylib`，复制到应用的 Frameworks 目录并签名。
+在 Apple Silicon Mac 上安装 Xcode，并按上表配置 `libshow_host.dylib`。在 App 根目录运行：
+
+```bash
+./flutterw.sh pub get
+./flutterw.sh build macos --release
+```
+
+`flutterw.sh` 使用官方 macOS Engine。Xcode 将校验后的宿主库嵌入
+`kirakara_app.app/Contents/Frameworks/`。应用支持 macOS 13.0 及以上版本。
 
 ### Windows
 
@@ -60,24 +76,24 @@ Xcode 会校验 `libshow_host.dylib`，复制到应用的 Frameworks 目录并�
 
 在 Release 下载最新版本，解压后双击 kirakara_app.exe 即可使用。
 
-### 从源码运行
+### 从源码运行 Windows 版
 
 Clone 本仓库后
 
 ```powershell
 cd Kirakara-App
-.\flutterw pub get
-.\flutterw run -d windows
+.\flutterw.cmd pub get
+.\flutterw.cmd run -d windows
 ```
 
-### 从源码构建
+### 从源码构建 Windows 版
 
 Clone 本仓库后
 
 ```powershell
 cd Kirakara-App
-.\flutterw pub get
-.\flutterw build windows --release
+.\flutterw.cmd pub get
+.\flutterw.cmd build windows --release
 ```
 
 ### 从修改Flutter开始编译构建

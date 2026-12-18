@@ -1,6 +1,6 @@
 # Android 构建
 
-使用 Flutter 3.44.4、JDK 17 或 18，准备 Android SDK 35 和 36、Build Tools 35.0.0 及 Flutter 要求的 SDK 工具。目标设备为 Android 10 及以上的 arm64 真机。
+在 Windows 上准备 JDK 17 或 18、Android SDK 35 和 36、Build Tools 35.0.0 及 Flutter 要求的 SDK 工具。`flutterw.cmd` 使用仓库锁定的 SDK 和官方 Android Engine。目标设备为 Android 10 及以上的 arm64 真机。
 
 从 [Show Actions](https://github.com/FMPeach/Kirakara-Show/actions/workflows/build-show.yml) 下载
 `kirakara-show-android-arm64-v8a`，或使用 Show 本地生成的 `build/prebuilt/android-arm64-v8a`。
@@ -23,8 +23,7 @@ SHA-256、arm64 架构和 16 KiB 对齐。
 在 App 根目录运行以下命令生成 arm64 APK。当前使用本地开发签名。
 
 ```powershell
-flutter pub get
-flutter build apk --release --target-platform android-arm64 --split-debug-info=build/symbols/android
+.\flutterw.cmd build apk --release --target-platform android-arm64 --split-debug-info=build/symbols/android
 adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 

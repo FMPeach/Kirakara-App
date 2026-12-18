@@ -1,11 +1,11 @@
 # GitHub 组合打包测试
 
-App 的打包工作流目前生成 Windows 便携包。默认使用 `main`，也可以在 `Actions-Test` 上测试。构建不会自动写回版本或构建请求，也不创建 Release。
+打包工作流生成 Windows 便携包和 Apple Silicon Mac 的开发验证包。默认使用 `main`，也可以在 `Actions-Test` 上测试。构建不会自动写回版本或构建请求，也不创建 Release。
 
 ```text
-Show 仓库独立构建 DLL ──────────┐
-                             ├─ App 下载并校验 → flutterw 构建 → ZIP
-纯K助手 Actions 构件 / Release ─┘
+同一次 Show 构建
+├─ Windows DLL + 纯K助手 → flutterw.cmd → Windows 便携 ZIP
+└─ macOS dylib          → flutterw.sh  → macOS 应用 ZIP
 ```
 
 ## 先准备两份依赖
@@ -14,7 +14,7 @@ Show 仓库独立构建 DLL ──────────┐
 
 等两边成功，再修改 App 的同名请求文件并推送。App 自己不会拉取 Show/助手源码，不会代替它们编译。
 
-App 默认消费两个仓库 main 分支的最新成功构建，不追随尚未构建的源码提交。要测试其他分支的组件，可修改下面的依赖配置。
+App 默认选择配置分支上最近一次成功的构建。手动运行时可用 `show_run_id` 指定两个平台共用的 Show 构建编号。`helper_run_id` 只用于 Windows。
 
 ## 选择哪次 Show 和助手构建
 
@@ -63,7 +63,9 @@ App 使用带 VS 2026 的 Windows runner，当前默认使用 MSVC 19.52。预�
 
 ## 测试产物与以后发版
 
-App 只上传一份以实际版本命名的便携 ZIP，例如 `Kirakara-v0.1-Beta-windows-x64.zip`。附件上传关闭二次归档，下载后解压一次即可看到根目录的 `kirakara_app.exe`、DLL、`data/` 和 `tools/`，不再套 ZIP 或 `Kirakara-App/` 目录。校验值与依赖来源可在 Actions 日志和摘要查看，不额外打进下载附件。
+macOS 的验证包名为 `Kirakara-macos-arm64.zip`，解压后得到 `kirakara_app.app`。CI 会检查架构、动态库依赖、签名和 Show 的加载路径。该包使用临时签名，仅供开发验证。
+
+Windows 便携 ZIP 使用应用版本命名，例如 `Kirakara-v0.1-Beta-windows-x64.zip`。下载后解压一次即可看到根目录的 `kirakara_app.exe`、DLL、`data/` 和 `tools/`。校验值与依赖来源见 Actions 日志和摘要。
 
 本地 `tool/package_windows.ps1` 生成的也是同一种根目录结构。以后正式 Release 直接上传这份 ZIP 原文件，不使用「下载全部 Actions 附件」得到的汇总包。目前测试流程不创建标签、Release 或预发行版。
 

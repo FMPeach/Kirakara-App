@@ -11,7 +11,7 @@ git clone git@github.com:FMPeach/Kirakara-App.git
 cd Kirakara-App
 ```
 
-Kirakara App 的音视频播放以及字幕渲染均为 Kirakara Show 提供的能力。复制本机配置模板，并把`windows.showHostDll` 改为本机的`libshow_host.dll` 导出绝对路径：
+请先按[目标平台](README.md#开发环境)准备对应的 Kirakara Show 宿主库。下面以 Windows 为例，复制配置模板后，将 `windows.showHostDll` 改为本机的 `libshow_host.dll` 绝对路径：
 
 ```powershell
 Copy-Item .\config\kirakara.local.example.json `
@@ -33,8 +33,7 @@ Copy-Item .\config\kirakara.local.example.json `
 项目仍在开发中。如果某项运行资源尚未公开，可以先参与不依赖完整播放链路的部分，或在 Issue 中说明想要调试的功能。
 
 使用 VS Code 时，从“终端 → 运行任务”选择
-“Kirakara：运行 main.dart（flutterw）”；也可以直接按 `Ctrl+Shift+B`。仓库关闭了 `main.dart` 上方由 Dart 扩展提供的默认 Run/Debug 链接，避免它绕过 `flutterw` 调用全局 Flutter。仓库的 VS Code 设置也会固定 Windows 运行目标，并隐藏移动设备和模拟器入口；
-当前版本不支持 Android 构建。
+“Kirakara：运行 main.dart（flutterw）”；也可以直接按 `Ctrl+Shift+B`。这项任务面向 Windows，其他平台请使用 [Android 构建指南](android/README.md)或 [macOS 构建命令](README.md#macos)。
 
 ## 打包 Windows 版本
 
