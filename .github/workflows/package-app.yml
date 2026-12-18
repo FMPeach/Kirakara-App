@@ -226,15 +226,14 @@ jobs:
         run: |
           ./flutterw.sh pub get
           ./flutterw.sh build macos --release
-      - name: 验证并归档 macOS 应用
+      - name: 验证 macOS 应用并制作 DMG
         run: |
           app="$PWD/build/macos/Build/Products/Release/kirakara_app.app"
           bash tool/ci/verify-macos-app.sh "$app"
-          mkdir -p build/releases
-          ditto -c -k --keepParent "$app" build/releases/Kirakara-macos-arm64.zip
+          bash tool/ci/package-macos.sh "$app"
       - uses: actions/upload-artifact@v7
         with:
-          path: build/releases/Kirakara-macos-arm64.zip
+          path: build/releases/Kirakara-macos-arm64.dmg
           archive: false
           if-no-files-found: error
           retention-days: 7
