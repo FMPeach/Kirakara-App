@@ -154,12 +154,22 @@ jobs:
           -Target android-arm64-v8a
           -ShowDirectory build/actions-test/show
           -SelectionPath build/actions-test/dependencies.json
+      - name: 准备 Android 工具链
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+              "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" \
+              "ndk;28.2.13676358" "cmake;3.22.1"; then
+              break
+            fi
+            if (( attempt == 3 )); then exit 1; fi
+            sleep 10
+          done
       - name: 构建 Android arm64 APK
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "ndk;28.2.13676358"
           ./flutterw.sh pub get
           ./flutterw.sh build apk --release --no-pub --target-platform android-arm64 --split-debug-info=build/symbols/android
       - name: 检查 APK 签名和内置的 Show 动态库
