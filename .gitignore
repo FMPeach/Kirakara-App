@@ -35,6 +35,8 @@ dist/
 
 # 构建产物不得进入普通 Git 历史
 *.dll
+*.so
+*.dylib
 *.exe
 *.lib
 *.model

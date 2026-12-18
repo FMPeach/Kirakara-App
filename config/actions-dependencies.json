@@ -4,7 +4,11 @@
     "repository": "FMPeach/Kirakara-Show",
     "branch": "main",
     "workflow": "build-show.yml",
-    "artifact": "kirakara-show-windows-x64",
+    "targets": {
+      "windows-x64": { "artifact": "kirakara-show-windows-x64", "entryPoint": "libshow_host.dll" },
+      "android-arm64-v8a": { "artifact": "kirakara-show-android-arm64-v8a", "entryPoint": "libshow_host.so" },
+      "macos-arm64": { "artifact": "kirakara-show-macos-arm64", "entryPoint": "libshow_host.dylib" }
+    },
     "runId": null
   },
   "helper": {

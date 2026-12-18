@@ -82,8 +82,11 @@ librime 官方二进制和仓库中的源码维护轨道不是同一份构建产
 [品牌素材说明](assets/branding/素材说明.md)。这些美术资源不因仓库代码使用 MIT License
 而自动成为 MIT 素材。
 
-Kirakara Show 是单独构建和维护的项目，不属于本仓库的第三方源码。发布者如果将 Show
-DLL 与 Kirakara-App 一起分发，应同时保留 Show 仓库及其依赖要求的许可证与声明。
+[Kirakara Show](https://github.com/FMPeach/Kirakara-Show) 的宿主库使用 [MIT](third_party/licenses/Show-MIT.txt)。
+随库分发的 Signalsmith Stretch、Signalsmith Linear 使用 MIT，Lucide 图标使用 ISC / MIT。
+Android 和 macOS 宿主另行链接 Skia m159.1（BSD-3-Clause），其许可证与[上方的 Skia 文本](engine/licenses/Skia-BSD-3-Clause.txt)相同。
+组件来源与许可见 [Show 第三方声明](https://github.com/FMPeach/Kirakara-Show/blob/main/THIRD_PARTY_NOTICES.md)。
+应用内的「设置 → 版本 → 第三方许可证」收录了 [Show 图形库署名](third_party/licenses/Show-Skia.txt) 和共享条款。
 
 ChunK Helper 同样独立开发，其自有代码采用 MIT，随 App 放在 `tools/ChunKHelper/`。
 助手的许可证从其“关于 → 第三方许可证”查看；App 的许可证在“设置 → 版本”中查看。

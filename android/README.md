@@ -1,15 +1,28 @@
 # Android 构建
 
-使用 Flutter 3.44.4、JDK 17 或 18，准备 Android SDK 35 和 36、Build Tools 35.0.0、NDK 28.2.13676358 和 CMake 3.22.1。目标设备为 Android 10 及以上的 arm64 真机。
+使用 Flutter 3.44.4、JDK 17 或 18，准备 Android SDK 35 和 36、Build Tools 35.0.0 及 Flutter 要求的 SDK 工具。目标设备为 Android 10 及以上的 arm64 真机。
 
-按 Show 仓库 `apps/show_host_android/README.md` 准备好 Skia，在 App 根目录设置 `KIRAKARA_SHOW_ROOT` 指向 Show 源码。Gradle 也可以通过 `kirakaraShowRoot` 属性读取此路径。
+从 [Show Actions](https://github.com/FMPeach/Kirakara-Show/actions/workflows/build-show.yml) 下载
+`kirakara-show-android-arm64-v8a`，或使用 Show 本地生成的 `build/prebuilt/android-arm64-v8a`。
+目录中应有 `libshow_host.so` 和 `component-manifest.json`。
+
+在 App 的 `config/kirakara.local.json` 中指定库文件，已有其他平台配置时只需添加 `android`：
+
+```json
+{
+  "schemaVersion": 1,
+  "android": { "showHostSo": "D:/prebuilt/kirakara-show-android-arm64-v8a/libshow_host.so" }
+}
+```
+
+临时换包时，设置环境变量 `KIRAKARA_SHOW_HOST_SO` 即可覆盖配置。构建时会校验同目录的清单、
+SHA-256、arm64 架构和 16 KiB 对齐。
 
 ## 在手机上运行
 
-检出 App 和 Show 配套的 `Android-UI-Dev` 分支，使用常规 Flutter SDK 构建。下面的命令生成单一 arm64 APK，输出在 `build/app/outputs/flutter-apk/app-release.apk`。当前使用本地开发签名。
+在 App 根目录运行以下命令生成 arm64 APK。当前使用本地开发签名。
 
 ```powershell
-$env:KIRAKARA_SHOW_ROOT = 'D:\Kirakara-Show'
 flutter pub get
 flutter build apk --release --target-platform android-arm64 --split-debug-info=build/symbols/android
 adb install -r build/app/outputs/flutter-apk/app-release.apk

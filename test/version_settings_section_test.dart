@@ -141,6 +141,10 @@ void main() {
     ]) {
       expect(entries.where((entry) => entry.name == name), hasLength(1));
     }
+    final show = entries.singleWhere((entry) => entry.name == 'Kirakara Show');
+    expect(show.texts.join('\n'), contains('Skia m159.1'));
+    expect(show.texts.join('\n'), contains('skcms'));
+    expect(entries.where((entry) => entry.name == 'Skia'), hasLength(1));
     final lucide = entries.singleWhere((entry) => entry.name == 'Lucide icons');
     expect(lucide.license, 'ISC / MIT (Feather)');
     final lucideText = lucide.texts.join('\n');

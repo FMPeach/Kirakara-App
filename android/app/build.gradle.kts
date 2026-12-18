@@ -1,17 +1,26 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val showRoot = providers.environmentVariable("KIRAKARA_SHOW_ROOT").orNull
-    ?: providers.gradleProperty("kirakaraShowRoot").orNull
-    ?: error("Set KIRAKARA_SHOW_ROOT to the Kirakara Show source directory")
+val showLibs = layout.buildDirectory.dir("generated/show/jniLibs")
+val prepareShowHost = tasks.register<Exec>("prepareShowHost") {
+    val sdk = Properties().apply {
+        rootProject.file("local.properties").inputStream().use { load(it) }
+    }.getProperty("flutter.sdk")
+    val dart = if (File.separatorChar == '\\') "dart.exe" else "dart"
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("$sdk/bin/cache/dart-sdk/bin/$dart", "tool/prepare_show.dart",
+        "android-arm64-v8a", showLibs.get().dir("arm64-v8a").asFile)
+}
 
 android {
     namespace = "moe.kirakara.app"
     compileSdk = 36
-    ndkVersion = "28.2.13676358"
+    ndkVersion = flutter.ndkVersion
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -23,19 +32,9 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk { abiFilters += "arm64-v8a" }
-        externalNativeBuild {
-            cmake {
-                arguments += "-DANDROID_STL=c++_static"
-                targets += "kirakara_host"
-            }
-        }
     }
-    externalNativeBuild {
-        cmake {
-            version = "3.22.1"
-            path = file(showRoot).resolve("apps/show_host_android/CMakeLists.txt")
-        }
-    }
+    sourceSets["main"].jniLibs.srcDir(showLibs)
+    packaging.jniLibs.keepDebugSymbols += "**/libshow_host.so"
     buildTypes {
         release {
             // Development APK only. Distribution signing belongs to the release pipeline.
@@ -45,6 +44,7 @@ android {
         }
     }
 }
+tasks.named("preBuild") { dependsOn(prepareShowHost) }
 kotlin {
     compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
 }

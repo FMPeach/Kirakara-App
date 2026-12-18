@@ -1,6 +1,6 @@
 # GitHub 组合打包测试
 
-工作流默认在 main 使用，`Actions-Test` 可用于测试。构建不会自动写回版本或构建请求；App 自己目前只生成便携包附件，不自动创建 Release。
+App 的打包工作流目前生成 Windows 便携包。默认使用 `main`，也可以在 `Actions-Test` 上测试。构建不会自动写回版本或构建请求，也不创建 Release。
 
 ```text
 Show 仓库独立构建 DLL ──────────┐
@@ -21,7 +21,9 @@ App 默认消费两个仓库 main 分支的最新成功构建，不追随尚未�
 修改 `config/actions-dependencies.json`：
 
 - `repository`、`branch`：产物所属仓库和分支。
-- `workflow`、`artifact`：对应工作流文件名及附件名称。附件名支持 `*` 匹配任意字符，但必须且只能匹配到一份附件；助手默认使用 `*-windows-x64`，兼容带版本的下载文件名。
+- `workflow`：对应的工作流文件名。
+- `show.targets`：各平台的附件名和库文件名。Windows 默认选择 `windows-x64`。
+- `helper.artifact`：助手的附件名。默认使用 `*-windows-x64` 匹配带版本的文件名，需要恰好匹配一份附件。
 - `releaseFallback.asset`：只用于纯K助手。最新 Actions 构件缺失或过期时，从最新一份含有匹配资产的非草稿 Release 取包。
 - `runId`：填成功的 Actions 构建编号可以固定版本；`null` 使用指定分支最近一次成功构建。
 
@@ -31,7 +33,24 @@ Actions 构件仍按工作流设置保留 7 天，便于查看单次构建；Hel
 
 跨仓库 Actions 构件和 Release 资产下载需要令牌。公开依赖先使用工作流自带 `GITHUB_TOKEN`；如受访问规则限制或依赖仍为私有仓库，在 App Actions secrets 中配置 `DEPENDENCY_ARTIFACTS_TOKEN`，仅授权两个依赖仓库的 Actions 与 Release 读取权限。不要把令牌或本机 SSH 密钥写进配置文件。
 
-## 云端需要能下载运行包
+## 单独选取 Android 或 macOS 的 Show 附件
+
+本地开发可以[直接指定库文件](../README.md#开发环境)。需要按 Actions 构建编号核对附件时，在设置了 `GH_TOKEN` 的 PowerShell 中运行：
+
+```powershell
+$target = 'android-arm64-v8a'  # Apple Silicon 用 macos-arm64
+node tool/ci/resolve-dependencies.mjs --target $target
+```
+
+从命令输出的构建链接下载指定附件，解压到 `build/prebuilt/$target`，然后在同一个终端执行：
+
+```powershell
+./tool/ci/verify-components.ps1 -Target $target -ShowDirectory "build/prebuilt/$target" -SelectionPath build/actions-test/dependencies.json
+```
+
+校验通过后，脚本会把对应的库文件路径写入当前进程的环境变量，接着运行该平台的 Flutter 构建命令即可。这两个平台只需要 Show。
+
+## Windows 云端构建需要的运行包
 
 本机 `.kfe` 不会上传或复制到 GitHub。正式云端构建要求以下锁文件已填写现有、已验证预编译包的 HTTPS 地址、哈希和大小：
 
@@ -64,4 +83,4 @@ node --test tool/ci/actions.test.mjs
 
 这个入口不编译两份依赖，只校验和打包。本机已有 `.kfe` 可以继续复用，因此它不能替代云端干净环境的验收。
 
-正常本地开发仍使用 `flutterw` 和 `config/kirakara.local.json`，本方案不改变 Show 的独立开发或现有 App FFI。
+Windows 本地开发仍使用 `flutterw` 和 `config/kirakara.local.json`。

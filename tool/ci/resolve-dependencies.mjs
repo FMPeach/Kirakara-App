@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 
 class DependencyResolutionError extends Error {
   constructor(code, message) {
@@ -103,9 +104,23 @@ export async function resolveComponentForPackaging(spec, get, override) {
   }
 }
 
+export async function selectDependencies(config, get, target, env = {}) {
+  const platform = config.show.targets[target];
+  if (!platform?.artifact || !platform.entryPoint) throw new Error(`Unsupported Show target: ${target}`);
+  const show = resolveComponent({ ...config.show, artifact: platform.artifact }, get, env.SHOW_RUN_ID);
+  if (target !== 'windows-x64') return { show: { ...await show, target } };
+  const [windowsShow, helper] = await Promise.all([
+    show, resolveComponentForPackaging(config.helper, get, env.HELPER_RUN_ID),
+  ]);
+  return { show: { ...windowsShow, target }, helper };
+}
+
 async function main() {
+  const { values: { target } } = parseArgs({
+    options: { target: { type: 'string', default: 'windows-x64' } },
+  });
   const readJson = path => JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
-  checkRuntimeLocks(readJson); // Fail on Linux before allocating a Windows runner.
+  if (target === 'windows-x64') checkRuntimeLocks(readJson);
   const config = readJson('config/actions-dependencies.json');
   if (config.schemaVersion !== 1) throw new Error('Unsupported actions dependency schema.');
   const token = process.env.GH_TOKEN;
@@ -118,17 +133,15 @@ async function main() {
     if (!response.ok) throw new Error(`GitHub API ${response.status} for ${path}. Check Actions read access; private cross-repository artifacts require DEPENDENCY_ARTIFACTS_TOKEN.`);
     return response.json();
   };
-  const [show, helper] = await Promise.all([
-    resolveComponent(config.show, get, process.env.SHOW_RUN_ID),
-    resolveComponentForPackaging(config.helper, get, process.env.HELPER_RUN_ID),
-  ]);
+  const selected = await selectDependencies(config, get, target, process.env);
   mkdirSync('build/actions-test', { recursive: true });
-  writeFileSync('build/actions-test/dependencies.json', `${JSON.stringify({ schemaVersion: 1, show, helper }, null, 2)}\n`);
-  for (const [key, value] of Object.entries({ show, helper })) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${JSON.stringify(value)}\n`);
+  writeFileSync('build/actions-test/dependencies.json', `${JSON.stringify({ schemaVersion: 1, ...selected }, null, 2)}\n`);
+  for (const [key, value] of Object.entries(selected)) {
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${JSON.stringify(value)}\n`);
+    else console.log(`${key}: ${value.artifactName ?? value.assetName} (${value.url})`);
   }
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-    `## Selected prebuilt dependencies\n\n${[show, helper].map(value => value.source === 'release'
+    `## Selected prebuilt dependencies\n\n${Object.values(selected).map(value => value.source === 'release'
       ? `- ${value.repository}: [Release ${value.releaseTag}](${value.url}), asset \`${value.assetName}\``
       : `- ${value.repository}: [run ${value.runId}](${value.url}), commit \`${value.commit}\``).join('\n')}\n`);
 }

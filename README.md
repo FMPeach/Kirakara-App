@@ -14,11 +14,30 @@ Engine 和 DirectComposition 将 Show Stage 与 Flutter UI 分开呈现。
 
 ## 开发环境
 
-Kirakara-App 支持 Windows x64 和搭载 Apple Silicon 的 Mac（arm64）。macOS 版仅面向 Apple Silicon，Intel Mac（x86_64）不在适配计划内。
+Kirakara-App 支持 Windows x64、Android arm64-v8a 和搭载 Apple Silicon 的 Mac。
+
+先从 [Kirakara-Show 的 Actions](https://github.com/FMPeach/Kirakara-Show/actions/workflows/build-show.yml)
+下载对应平台的附件并解压，或使用本地构建好的 Show 组件。将
+[`config/kirakara.local.example.json`](config/kirakara.local.example.json) 复制为
+`config/kirakara.local.json`，填入要构建的平台路径：
+
+| 平台 | Show 附件 | 本地配置（填写完整文件路径） |
+|---|---|---|
+| Windows | `kirakara-show-windows-x64` | `windows.showHostDll` → `libshow_host.dll` |
+| Android | `kirakara-show-android-arm64-v8a` | `android.showHostSo` → `libshow_host.so` |
+| macOS | `kirakara-show-macos-arm64` | `macos.showHostDylib` → `libshow_host.dylib` |
+
+Android 和 macOS 请保留库旁边的 `component-manifest.json`。临时换包时，可以用环境变量
+`KIRAKARA_SHOW_HOST_DLL`、`KIRAKARA_SHOW_HOST_SO` 或 `KIRAKARA_SHOW_HOST_DYLIB` 覆盖对应文件路径。
+
+### Android
+
+准备 Flutter、JDK 和 Android SDK，详见 [Android 构建](android/README.md)。
 
 ### macOS
 
-请准备 Xcode、Flutter、CMake 和 arm64 版 Skia。默认将 `Kirakara-Show` 与 `Kirakara-App` 放在同一父目录下，并将 Skia 静态库放在 `Kirakara-Show/build-deps/skia/out/Release-macos-arm64/libskia.a`。在 App 仓库根目录运行 `flutter pub get` 和 `flutter build macos --release`。
+准备 Xcode 和 Flutter，在 App 根目录运行 `flutter pub get` 和 `flutter build macos --release`。
+Xcode 会校验 `libshow_host.dylib`，复制到应用的 Frameworks 目录并签名。
 
 ### Windows
 

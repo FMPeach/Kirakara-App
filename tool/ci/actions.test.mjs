@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { checkRuntimeLocks, resolveComponent, resolveComponentForPackaging,
-  resolveReleaseFallback } from './resolve-dependencies.mjs';
+  resolveReleaseFallback, selectDependencies } from './resolve-dependencies.mjs';
 import { shouldBuild } from './build-gate.mjs';
 
 const spec = { repository: 'FMPeach/Kirakara-Show', branch: 'Actions-Test',
@@ -40,6 +41,31 @@ function releaseFixture(changeRelease = {}, changeAsset = {}) {
 function addRelease(get, releases = [releaseFixture()]) {
   return async path => path.includes('/releases?') ? releases : get(path);
 }
+
+const config = JSON.parse(readFileSync(new URL('../../config/actions-dependencies.json', import.meta.url)));
+for (const target of ['windows-x64', 'android-arm64-v8a', 'macos-arm64']) {
+  test(`selects only the ${target} Show artifact and requests Helper only on Windows`, async () => {
+    const show = fixture({ head_branch: config.show.branch });
+    const helper = fixture(trustedHelperRun, { name: 'ChunK-Helper-v0.3.0-windows-x64' });
+    const get = async path => {
+      if (path.includes('/ChunK-Helper/')) return helper.get(path);
+      if (!path.includes('/artifacts?')) return show.get(path);
+      const { artifacts: [base] } = await show.get(path);
+      return { artifacts: ['windows-x64', 'android-arm64-v8a', 'macos-arm64']
+        .map((platform, id) => ({ ...base, id: id + 1, name: `kirakara-show-${platform}` })) };
+    };
+    const selected = await selectDependencies(config, get, target, { SHOW_RUN_ID: '42' });
+    assert.equal(selected.show.artifactName, `kirakara-show-${target}`);
+    assert.equal(selected.show.target, target);
+    assert.equal(show.requests.length, 2);
+    assert.equal(helper.requests.length, target === 'windows-x64' ? 2 : 0);
+    assert.equal('helper' in selected, target === 'windows-x64');
+  });
+}
+test('a missing Android artifact cannot fall back to Windows', async () => {
+  const { get } = fixture({ head_branch: config.show.branch });
+  await assert.rejects(selectDependencies(config, get, 'android-arm64-v8a'), /missing\/expired/);
+});
 
 test('manual request builds even without a version change', () => {
   assert.equal(shouldBuild('workflow_dispatch', {}, {}), true);

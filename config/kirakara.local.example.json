@@ -3,5 +3,11 @@
   "windows": {
     "showHostDll": "D:\\path\\to\\Kirakara Show\\build\\bin\\libshow_host.dll",
     "chunkHelperDirectory": ""
+  },
+  "android": {
+    "showHostSo": "D:\\path\\to\\kirakara-show-android-arm64-v8a\\libshow_host.so"
+  },
+  "macos": {
+    "showHostDylib": "/path/to/kirakara-show-macos-arm64/libshow_host.dylib"
   }
 }

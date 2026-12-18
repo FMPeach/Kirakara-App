@@ -22,11 +22,12 @@ foreach ($spec in @(
   @('Rime data','LGPL-3.0','Rime-data-LGPL-3.0.txt'),
   @('Zinnia-Tomoe','LGPL-2.1','Zinnia-Tomoe-LGPL-2.1.txt'),
   @('GNU LGPL supplement','GPL-3.0','GPL-3.0-LGPL-supplement.txt'),
-  @('Kirakara Show','MIT','Show-MIT.txt'),
+  @('Kirakara Show','MIT / Skia (BSD-3-Clause)',@('Show-MIT.txt','Show-Skia.txt')),
   @('Signalsmith Stretch','MIT','Signalsmith-Stretch-MIT.txt'),
   @('Signalsmith Linear','MIT','Signalsmith-Linear-MIT.txt'),
   @('Lucide icons','ISC / MIT (Feather)','Lucide-ISC-MIT.txt'))) {
-  AddNotice $spec[0] $spec[1] @((Join-Path $root ('third_party/licenses/'+$spec[2])))
+  $paths = @($spec[2] | ForEach-Object { Join-Path $root ('third_party/licenses/'+$_) })
+  AddNotice $spec[0] $spec[1] $paths
 }
 if (-not [string]::IsNullOrWhiteSpace($EngineLicenseDirectory)) {
   foreach ($spec in @(
@@ -44,4 +45,4 @@ if (-not [string]::IsNullOrWhiteSpace($EngineLicenseDirectory)) {
 } else { throw 'Provide the verified Engine licenses directory for the initial catalog.' }
 New-Item -ItemType Directory -Path (Split-Path -Parent $output) -Force | Out-Null
 $json = ConvertTo-Json -InputObject @($entries.ToArray()) -Depth 6
-[IO.File]::WriteAllText($output, $json + "`n", [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($output, $json.Replace("`r`n", "`n") + "`n", [Text.UTF8Encoding]::new($false))
