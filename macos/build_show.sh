@@ -17,6 +17,6 @@ cmake -S "$show_root" -B "$build_dir" \
     -DKIRAKARA_SKIA_LIBRARY="$skia_lib"
 cmake --build "$build_dir" --target kirakara_host --parallel 6
 mkdir -p "$frameworks" "$resources"
-install -m 755 "$build_dir/libkirakara_host.dylib" "$frameworks/"
+install -m 755 "$build_dir/libshow_host.dylib" "$frameworks/"
 install -m 644 "$SRCROOT/../assets/branding/idle-background.png" "$resources/"
-codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$frameworks/libkirakara_host.dylib"
+codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$frameworks/libshow_host.dylib"

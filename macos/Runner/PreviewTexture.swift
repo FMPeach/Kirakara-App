@@ -25,15 +25,15 @@ final class ShowHostLibrary {
     if libraryHandle == nil {
       var candidatePaths: [String] = []
       if let frameworksURL = Bundle.main.privateFrameworksURL {
-        candidatePaths.append(frameworksURL.appendingPathComponent("libkirakara_host.dylib").path)
+        candidatePaths.append(frameworksURL.appendingPathComponent("libshow_host.dylib").path)
       }
       candidatePaths.append(
         Bundle.main.bundleURL
-          .appendingPathComponent("Contents/Frameworks/libkirakara_host.dylib")
+          .appendingPathComponent("Contents/Frameworks/libshow_host.dylib")
           .path
       )
-      candidatePaths.append("@rpath/libkirakara_host.dylib")
-      candidatePaths.append("libkirakara_host.dylib")
+      candidatePaths.append("@rpath/libshow_host.dylib")
+      candidatePaths.append("libshow_host.dylib")
 
       for path in candidatePaths {
         if let opened = dlopen(path, RTLD_NOW | RTLD_LOCAL) {

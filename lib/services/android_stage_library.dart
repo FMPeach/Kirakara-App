@@ -2,6 +2,8 @@ import 'dart:ffi';
 
 import 'package:flutter/services.dart';
 
+const androidStageLibraryName = 'libshow_host.so';
+
 /// Keep JNI and Dart on the same Android linker namespace and Show instance.
 Future<DynamicLibrary> openAndroidStage() async {
   const channel = MethodChannel('kirakara/stage_texture');
@@ -9,7 +11,7 @@ Future<DynamicLibrary> openAndroidStage() async {
   if (sizeOf<IntPtr>() != 8 || boot?['abi'] != 1) {
     throw UnsupportedError('Unsupported Android Show ABI');
   }
-  final library = DynamicLibrary.open('libkirakara_host.so');
+  final library = DynamicLibrary.open(androidStageLibraryName);
   final abi = library
       .lookupFunction<Int32 Function(), int Function()>('kirakara_android_abi');
   final instance = library.lookupFunction<Int64 Function(), int Function()>(

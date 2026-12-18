@@ -293,7 +293,7 @@ class KirakaraShowFFI {
     final library = await openAndroidStage();
     final KirakaraShowFFI engine;
     try {
-      engine = KirakaraShowFFI._('libkirakara_host.so', library);
+      engine = KirakaraShowFFI._(androidStageLibraryName, library);
     } catch (_) {
       library.close();
       rethrow;
@@ -722,7 +722,7 @@ class KirakaraShowFFI {
       return File(Platform.resolvedExecutable)
           .parent
           .uri
-          .resolve('../Frameworks/libkirakara_host.dylib')
+          .resolve('../Frameworks/libshow_host.dylib')
           .toFilePath();
     }
     if (Platform.isWindows) {

@@ -143,7 +143,7 @@ final class WindowBridge {
       result(
         FlutterError(
           code: "SYMBOL_NOT_FOUND",
-          message: "Unable to resolve show_host_copy_preview from libkirakara_host.dylib",
+          message: "Unable to resolve show_host_copy_preview from libshow_host.dylib",
           details: nil
         )
       )

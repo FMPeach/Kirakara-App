@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 internal object NativeStage {
-    init { System.loadLibrary("kirakara_host") }
+    init { System.loadLibrary("show_host") }
 
     fun ensureLoaded() = check(instance() != 0L)
     external fun abi(): Int
