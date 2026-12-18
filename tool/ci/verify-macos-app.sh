@@ -25,18 +25,15 @@ done
 codesign --verify --strict --verbose=2 "$host"
 codesign --verify --deep --strict --verbose=2 "$app"
 
-# Xcode signs the embedded copy. Compare all other bytes, leaving both originals intact.
-if ! cmp -s "$source_dylib" "$host"; then
-  scratch=$(mktemp -d)
-  trap 'rm -f "$scratch/source" "$scratch/embedded"; rmdir "$scratch"' EXIT
-  cp "$source_dylib" "$scratch/source"
-  cp "$host" "$scratch/embedded"
-  if codesign -d "$scratch/source" 2>/dev/null; then
-    codesign --remove-signature "$scratch/source"
-  fi
-  codesign --remove-signature "$scratch/embedded"
-  cmp "$scratch/source" "$scratch/embedded" || fail "Bundled Show differs from the verified artifact"
-fi
+# Removing a signature can leave a different __LINKEDIT size. Reproduce the
+# embed step on a second copy with the same filename, then compare every byte.
+scratch=$(mktemp -d)
+expected="$scratch/libshow_host.dylib"
+trap 'rm -f "$expected"; rmdir "$scratch"' EXIT
+install -m 755 "$source_dylib" "$expected"
+codesign --force --sign - "$expected"
+cmp "$expected" "$host" || fail "Bundled Show differs from the verified artifact"
+shasum -a 256 "$source_dylib" "$expected" "$host"
 
 # Resolve the same Frameworks path as the Runner, without starting the UI or creating a host.
 KIRAKARA_BUNDLE="$app" xcrun swift -e '

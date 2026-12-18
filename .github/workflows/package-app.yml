@@ -127,7 +127,7 @@ jobs:
     needs: prepare
     # A missing Windows-only dependency must not block a requested macOS build.
     if: ${{ !cancelled() && needs.prepare.outputs.build == 'true' }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
