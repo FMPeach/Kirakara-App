@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart'
     show Ticker, TickerCallback, TickerProvider;
+import 'package:flutter/services.dart' show SystemNavigator;
 
 import '../../domain/announcement_text.dart';
 import '../../domain/media_asset.dart';
@@ -246,12 +247,57 @@ class _ControllerScreenState extends State<ControllerScreen> {
       return KiraDesignCanvas(child: child);
     }
     return PopScope(
-      canPop: _browseMode == null,
+      canPop: false,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && _browseMode != null) _closeBrowsePage();
+        if (popped) return;
+        if (_browseMode != null) {
+          _closeBrowsePage();
+        } else {
+          unawaited(_confirmExit());
+        }
       },
       child: child,
     );
+  }
+
+  Future<void> _confirmExit() async {
+    final exit = await _showControllerDialog<bool>(
+      builder: (dialog) => _KiraDialog(
+        title: '退出',
+        width: 520,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '确定要退出Kirakara吗？',
+              style: TextStyle(color: KiraColors.textSecondary, fontSize: 21),
+            ),
+            const SizedBox(height: 26),
+            Row(
+              children: [
+                Expanded(
+                  child: KtvIconButton(
+                    icon: Icons.close,
+                    label: '取消',
+                    onPressed: () => Navigator.pop(dialog, false),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: KtvIconButton(
+                    icon: Icons.exit_to_app,
+                    label: '确定',
+                    active: true,
+                    onPressed: () => Navigator.pop(dialog, true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && exit == true) await SystemNavigator.pop();
   }
 
   Future<void> _runSearch(String query) async {

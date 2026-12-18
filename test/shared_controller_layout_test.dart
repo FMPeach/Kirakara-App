@@ -225,10 +225,41 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pump();
     expect(stage, findsOneWidget);
+    final exitPrompt = find.text('确定要退出Kirakara吗？');
+    expect(exitPrompt, findsNothing);
+    var exits = 0;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemNavigator.pop') exits++;
+      return null;
+    });
+    Future<void> back() async {
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    await back();
+    expect(find.text('退出'), findsOneWidget);
+    expect(exitPrompt, findsOneWidget);
+    await back();
+    expect(exitPrompt, findsNothing);
+    expect(exits, 0);
     cast.change(true);
     await tester.pump();
     expect(find.text('Stage 正在投屏输出'), findsOneWidget);
     expect(stage, findsNothing);
+    await back();
+    expect(exitPrompt, findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(exits, 0);
+    expect(cast.isCasting, isTrue);
+    await back();
+    await tester.tap(find.text('确定'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(exits, 1);
     cast.change(false);
     await tester.pump();
     expect(stage, findsOneWidget);
