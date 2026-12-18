@@ -12,6 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
+    private var windowChannel: MethodChannel? = null
     private var stage: StageTexture? = null
     private var policy: PlaybackPolicy? = null
 
@@ -53,9 +54,23 @@ class MainActivity : FlutterActivity() {
         policy = PlaybackPolicy(this, flutterEngine.dartExecutor.binaryMessenger)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kirakara/stage_texture")
             .also { it.setMethodCallHandler(texture) }
+        windowChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kirakara/window")
+        windowChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getAppVersion" -> result.success(BuildConfig.VERSION_NAME)
+                "getAppInfo" -> result.success(mapOf(
+                    "name" to getString(R.string.app_name),
+                    "version" to BuildConfig.VERSION_NAME,
+                    "developer" to getString(R.string.app_developer),
+                ))
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        windowChannel?.setMethodCallHandler(null)
+        windowChannel = null
         policy?.close()
         policy = null
         channel?.setMethodCallHandler(null)

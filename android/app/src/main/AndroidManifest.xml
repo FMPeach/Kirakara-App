@@ -3,7 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <application android:label="Kirakara" android:allowBackup="false"
+    <application android:label="@string/app_name" android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:networkSecurityConfig="@xml/kirakara_network"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity"
