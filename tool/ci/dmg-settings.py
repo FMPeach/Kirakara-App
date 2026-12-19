@@ -1,0 +1,10 @@
+app = defines["app"]
+format = "UDZO"
+files = [(app, "Kirakara.app")]
+symlinks = {"Applications": "/Applications"}
+icon = app + "/Contents/Resources/AppIcon.icns"
+background = defines["background"]
+window_rect = ((100, 100), (512, 320))
+icon_size = 128
+text_size = 16
+icon_locations = {"Kirakara.app": (140, 160), "Applications": (372, 160)}

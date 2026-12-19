@@ -73,6 +73,8 @@ APK 采用本地开发签名，版本号与应用内「关于」都取自 [confi
 
 生成的应用位于 `build/macos/Build/Products/Release/kirakara_app.app`。Xcode 将校验后的宿主库嵌入 `Contents/Frameworks/`。
 
+构建 Release 版后，在仓库根目录运行 `bash tool/ci/package-macos.sh` 即可生成 `build/releases/Kirakara-macos-arm64.dmg`。脚本使用 Python 3 在 `build/dmg/venv` 中安装 `dmgbuild`，并用 Swift 和项目字标生成安装窗口背景。
+
 ## 打包 Windows 版本
 
 应用名称、版本和开发者在 [`config/package.json`](config/package.json) 中修改。窗口标题、关于页和 EXE 文件属性会一起更新。`version` 可以直接写成 `v0.1 Beta`，程序和 Windows 文件属性都会原样显示。构建时程序会自动提取开头的数字版本，例如 `v0.1 Beta` 对应内部数字版本 `0.1.0.0`。

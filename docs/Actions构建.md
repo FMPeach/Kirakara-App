@@ -6,7 +6,7 @@
 同一次 Show 构建
 ├─ Windows DLL + 纯K助手 → flutterw.cmd → Windows 便携 ZIP
 ├─ Android so           → flutterw.sh  → Android arm64 APK
-└─ macOS dylib          → flutterw.sh  → macOS 应用 ZIP
+└─ macOS dylib          → flutterw.sh  → macOS 应用 DMG
 ```
 
 ## 先准备两份依赖
@@ -66,7 +66,7 @@ App 使用带 VS 2026 的 Windows runner，当前默认使用 MSVC 19.52。预�
 
 Android 产物为 `Kirakara-<版本>-android-arm64-v8a.apk`，适用于 Android 10 及以上的 arm64 设备。当前 Release 构建使用调试签名，适合测试。不同构建的签名可能不同，安装前请留意能否覆盖升级。
 
-macOS 的验证包名为 `Kirakara-macos-arm64.zip`，解压后得到 `kirakara_app.app`。CI 会检查架构、动态库依赖、签名和 Show 的加载路径。该包使用临时签名，仅供开发验证。
+打开 `Kirakara-macos-arm64.dmg`，将左侧的 Kirakara 拖到右侧的「应用程序」文件夹，复制完成后推出磁盘映像。CI 会检查架构、动态库依赖、签名和 Show 的加载路径，并校验磁盘映像。应用使用临时签名，仅供开发验证。
 
 Windows 便携 ZIP 使用应用版本命名，例如 `Kirakara-v0.1-Beta-windows-x64.zip`。下载后解压一次即可看到根目录的 `kirakara_app.exe`、DLL、`data/` 和 `tools/`。校验值与依赖来源见 Actions 日志和摘要。
 
