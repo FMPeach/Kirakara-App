@@ -58,7 +58,7 @@ class _Sink implements AudienceHudSink {
 }
 
 void main() {
-  test('HUD publishes current plus four upcoming only on content events',
+  test('HUD publishes current plus three upcoming only on content events',
       () async {
     final dir = Directory.systemTemp.createTempSync('kirakara_hud_sync_');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -122,22 +122,24 @@ void main() {
     playback.pause();
     playback.next(requestedByUser: true);
     expect(sink.actions, isEmpty);
-    for (var i = 1; i <= 5; i++) {
+    for (var i = 1; i <= 3; i++) {
       queue.addSong(
           Song(id: '$i', title: 'Song $i', category: '', assets: const []));
     }
-    expect(sink.queue.map((entry) => entry.title),
-        ['Song 1', 'Song 2', 'Song 3', 'Song 4']);
+    expect(
+        sink.queue.map((entry) => entry.title), ['Song 1', 'Song 2', 'Song 3']);
     final count = sink.states;
-    queue.addSong(
-        const Song(id: '6', title: 'Song 6', category: '', assets: []));
-    expect(sink.states, count);
+    for (var i = 4; i <= 6; i++) {
+      queue.addSong(
+          Song(id: '$i', title: 'Song $i', category: '', assets: const []));
+    }
+    expect(sink.states, count, reason: 'hidden songs do not redraw the HUD');
     final next = queue.takeNext()!;
     expect(sink.queue.first.title, 'Song 2');
     playback.setCurrent(next);
     expect(sink.current, (title: 'Song 1', artist: ''));
-    expect(sink.queue.map((entry) => entry.title),
-        ['Song 2', 'Song 3', 'Song 4', 'Song 5']);
+    expect(
+        sink.queue.map((entry) => entry.title), ['Song 2', 'Song 3', 'Song 4']);
     final afterCurrent = sink.states;
     expect(announcements.last.announcementText, contains('当前播放：Song 1 - 未知歌手'));
     expect(announcements.last.announcementText, contains('下一首：Song 2 - 未知歌手'));
@@ -207,7 +209,8 @@ void main() {
     expect(announcements.length, afterAnnouncement + 2,
         reason: 'download notifications do not restart unchanged text');
     queue.markFailed(queue.items.first.id, 'test');
-    expect(sink.queue.first.title, 'Song 3');
+    expect(
+        sink.queue.map((entry) => entry.title), ['Song 3', 'Song 4', 'Song 5']);
     await images.updateEndpoint(Uri.parse('http://192.168.1.2:7391'));
     expect(identical(sink.image, images.image), isTrue);
     await settings.setAudienceOverlay(

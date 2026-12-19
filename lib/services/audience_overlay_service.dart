@@ -101,7 +101,7 @@ class AudienceOverlayService {
         : (title: song.title, artist: song.artist?.name ?? '');
     final entries = queue.items
         .where((item) => !queue.isFailed(item.id))
-        .take(4)
+        .take(3)
         .map((item) =>
             (title: item.song.title, artist: item.song.artist?.name ?? ''))
         .toList(growable: false);
