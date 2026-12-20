@@ -79,6 +79,8 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
         val intent = Intent(activity, CastPlaybackService::class.java)
         if (active) activity.startForegroundService(intent) else activity.stopService(intent)
         castActive = active
+        if (active) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else if (!held) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun setMulticast(enabled: Boolean): Boolean = runCatching {
@@ -99,7 +101,7 @@ internal class PlaybackPolicy(private val activity: Activity, messenger: BinaryM
         if (!held) return
         held = false
         audio.abandonAudioFocusRequest(request)
-        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!castActive) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     fun close() {

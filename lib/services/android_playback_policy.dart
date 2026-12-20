@@ -32,7 +32,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   bool _interrupted = false;
   CastState _castState = CastState.idle;
 
-  bool get _canPlay => !_interrupted && (!_background || cast.isCasting);
+  bool get _canPlay => cast.isCasting || (!_interrupted && !_background);
 
   void _castChanged() {
     final next = cast.state;
@@ -44,11 +44,18 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     if (next == CastState.idle || previous == CastState.idle) {
       unawaited(_setCastSession(next != CastState.idle));
     }
-    if (!_background) return;
     if (next == CastState.casting) {
+      // The receiver owns the sound. Leave other apps free to use the phone.
+      _interrupted = false;
+      _releaseFocus();
       _resume();
     } else if (previous == CastState.casting) {
-      _pauseLocalPlayback();
+      if (_background) {
+        _pauseLocalPlayback();
+      } else if (playback.state.isPlaying) {
+        // Show restores local output when the receiver disconnects.
+        _authorize(() {});
+      }
     }
   }
 
@@ -63,7 +70,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   }
 
   bool _authorize(VoidCallback retry) {
-    if (_canPlay && _granted) return true;
+    if (cast.isCasting || (_canPlay && _granted)) return true;
     if (_pending) return false;
     _pending = true;
     unawaited(_request(retry));
@@ -75,7 +82,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     await Future<void>.value();
     var ok = false;
     try {
-      if (!_disposed && _canPlay) {
+      if (!_disposed && !cast.isCasting && _canPlay) {
         ok = await _channel.invokeMethod<bool>('request') == true;
       }
     } on PlatformException {
@@ -85,9 +92,11 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     }
     if (_disposed) return;
     _granted = ok;
+    // Connection may have completed while Android was deciding on focus.
+    if (cast.isCasting) _releaseFocus();
     if (playback.state.currentItem == null || !playback.state.isPlaying) {
       _releaseIfIdle();
-    } else if (ok && _canPlay) {
+    } else if ((ok || cast.isCasting) && _canPlay) {
       retry();
     } else {
       playback.pause();
@@ -97,6 +106,10 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   void _releaseIfIdle() {
     if (playback.state.isPlaying && playback.state.currentItem != null) return;
     if (_interrupted && _resumeItem == playback.state.currentItem?.id) return;
+    _releaseFocus();
+  }
+
+  void _releaseFocus() {
     if (_granted) {
       _granted = false;
       unawaited(_channel.invokeMethod<void>('release'));
@@ -127,6 +140,8 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
 
   Future<void> _event(MethodCall call) async {
     if (_disposed) return;
+    // Queued focus/noisy callbacks from the old local route can arrive late.
+    if (cast.isCasting && call.method != 'network') return;
     switch (call.method) {
       case 'network':
         await _refreshLan();

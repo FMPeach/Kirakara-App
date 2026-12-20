@@ -123,9 +123,19 @@ void main() {
     const window = MethodChannel('kirakara/window');
     messenger.setMockMethodCallHandler(window, (_) async => false);
     var request = false;
+    var requests = 0;
+    var releases = 0;
+    Future<void> focus(String event) async {
+      await messenger.handlePlatformMessage(channel.name,
+          channel.codec.encodeMethodCall(MethodCall(event)), (_) {});
+      await tester.pump();
+    }
+
     final sessions = <bool>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'castSession') sessions.add(call.arguments as bool);
+      if (call.method == 'request') requests++;
+      if (call.method == 'release') releases++;
       return call.method == 'request' ? request : null;
     });
     final policy = AndroidPlaybackPolicy(p, show, lan, cast);
@@ -304,7 +314,7 @@ void main() {
     expect(sessions, isEmpty);
 
     // Home during negotiation must not cancel the receiver. Once connected,
-    // LAN commands and the next song can still acquire playback in background.
+    // LAN commands and the next song no longer require local audio focus.
     p.play();
     cast.change(CastState.searching);
     policy.didChangeAppLifecycleState(AppLifecycleState.hidden);
@@ -313,16 +323,24 @@ void main() {
     await tester.pump();
     expect(p.state.isPlaying, isTrue);
     expect(cast.isCasting, isTrue);
-    granted = false;
-    expect(show.authorizePlayback!(() => granted = true), isFalse);
-    await tester.pump();
-    expect(granted, isTrue);
+    request = false;
+    final beforeCast = requests;
+    expect(show.authorizePlayback!(() {}), isTrue);
     policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
     policy.didChangeAppLifecycleState(AppLifecycleState.hidden);
     policy.didChangeAppLifecycleState(AppLifecycleState.paused);
     expect(p.state.isPlaying, isTrue);
     expect(cast.isCasting, isTrue);
     expect(show.authorizePlayback!(() {}), isTrue);
+    await focus('loss');
+    await focus('transient');
+    expect(p.state.isPlaying, isTrue);
+    p.pause();
+    await focus('gain');
+    expect(p.state.isPlaying, isFalse);
+    p.play();
+    expect(show.authorizePlayback!(() {}), isTrue);
+    expect(requests, beforeCast);
     expect(sessions, [true]);
     cast.change(CastState.idle);
     await tester.pump();
@@ -334,6 +352,21 @@ void main() {
     policy.didChangeAppLifecycleState(AppLifecycleState.hidden);
     policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
     expect(p.state.isPlaying, isFalse);
+
+    request = true;
+    p.play();
+    show.authorizePlayback!(() {});
     await tester.pump();
+    final beforeRelease = releases;
+    cast.change(CastState.casting);
+    await tester.pump();
+    expect(releases, beforeRelease + 1);
+    await focus('loss');
+    expect(p.state.isPlaying, isTrue);
+    // Back to the local route: denial must pause the song.
+    request = false;
+    cast.change(CastState.idle);
+    await tester.pump();
+    expect(p.state.isPlaying, isFalse);
   });
 }
