@@ -14,6 +14,8 @@ import '../test/support/video_range_scenario.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('WinHTTP restarts after an ETag change',
+      (_) => checkVideoReplacement(native: true));
   for (final scenario in RangeCase.values) {
     testWidgets('WinHTTP Range: ${scenario.name}',
         (_) => checkVideoRanges(scenario, native: true));

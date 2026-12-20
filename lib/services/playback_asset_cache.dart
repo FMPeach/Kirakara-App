@@ -12,6 +12,7 @@ import '../domain/song.dart';
 import 'media_range.dart';
 import 'media_stream_pump.dart';
 import 'playback_media_io_worker.dart';
+import 'video_range_batch.dart';
 import 'windows_native_media_io.dart';
 
 /// 播放周期缓存 — 下载歌曲媒体文件到本地临时目录。
@@ -114,6 +115,8 @@ class PlaybackAssetCache extends ChangeNotifier {
   final Map<String, MediaAsset> _streamAssets = {};
   final Map<String, _DownloadState> _downloadStates = {};
   final Map<String, int> _songPriorities = {};
+  final Map<String, _VideoWindow> _videos = {};
+  _VideoWindow? _borrowing;
   final _AsyncPreemptivePermitPool _downloadConnectionPool =
       _AsyncPreemptivePermitPool(4);
   final _PlaybackAssetIoMetrics _ioMetrics = _PlaybackAssetIoMetrics();
@@ -158,13 +161,28 @@ class PlaybackAssetCache extends ChangeNotifier {
     }
   }
 
+  // Catalog songs do not always include a duration. Use the actual runtime
+  // once the existing player has opened the item, independent of HUD settings.
+  void noteVideoDuration(Song song, Duration? duration) {
+    if (duration == null || duration <= Duration.zero) return;
+    for (final asset in song.assets) {
+      if (asset.type == MediaAssetType.video && !asset.uri.isScheme('file')) {
+        _downloadStateFor(asset).videoDuration = duration;
+      }
+    }
+  }
+
   Future<void> _withPreparedSong(Song song, Future<void> Function() action) {
-    if (song is! DeferredPlaybackSong) return action();
+    if (song is! DeferredPlaybackSong) {
+      noteVideoDuration(song, song.duration);
+      return action();
+    }
     return () async {
       final deferred = song as DeferredPlaybackSong;
       try {
         await deferred.preparePlayback();
         if (_disposed) return;
+        noteVideoDuration(song, song.duration);
         // Complete local replays still use the established HTTP bridge.
         for (final asset in song.assets) {
           if (!asset.uri.isScheme('file')) continue;
@@ -347,6 +365,7 @@ class PlaybackAssetCache extends ChangeNotifier {
     final normalized = priority < 0 ? 0 : priority;
     if (_songPriorities[songId] == normalized) return;
     _songPriorities[songId] = normalized;
+    if (_borrowing?.eligible == false) _borrowing?.revoke();
     _downloadConnectionPool.prioritiesChanged();
   }
 
@@ -634,6 +653,10 @@ class PlaybackAssetCache extends ChangeNotifier {
 
     late final Future<void> future;
     _activeAssets[localPath] = asset;
+    if (asset.type == MediaAssetType.video) {
+      _videos[localPath] = _VideoWindow(this, songId, localPath, state);
+      if (_borrowing?.eligible == false) _borrowing?.revoke();
+    }
     future = _ensureOneDownload(
       songId: songId,
       url: url,
@@ -647,6 +670,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       }
       if (identical(_activeAssets[localPath], asset)) {
         _activeAssets.remove(localPath);
+        _videos.remove(localPath)?.detach();
       }
     });
     _downloads[key] = future;
@@ -673,7 +697,13 @@ class PlaybackAssetCache extends ChangeNotifier {
     if (_isOptionalAsset(asset)) return 10;
     final rank = _songPriorities[songId] ?? 2;
     if (rank == 0) return asset.type == MediaAssetType.video ? 0 : 1;
-    if (rank == 1) return 2;
+    if (rank == 1) {
+      if (asset.type == MediaAssetType.video ||
+          !_videos.values.any((v) => v.songId == songId)) {
+        return 2;
+      }
+      return 4;
+    }
     return 4 + rank;
   }
 
@@ -710,9 +740,13 @@ class PlaybackAssetCache extends ChangeNotifier {
           connectionLease: connectionLease,
         );
         if (result == _DownloadAttemptResult.finished) return;
-        if (result == _DownloadAttemptResult.failed) {
+        if (result == _DownloadAttemptResult.failed ||
+            result == _DownloadAttemptResult.sourceChanged) {
           retryAfterFailure = true;
           final state = _downloadStateFor(asset);
+          if (result == _DownloadAttemptResult.sourceChanged) {
+            await _discardStalePrefix(localPath, state);
+          }
           final error = state.lastError ??
               PlaybackAssetDownloadException(
                 songId: songId,
@@ -738,6 +772,30 @@ class PlaybackAssetCache extends ChangeNotifier {
         await Future<void>.delayed(Duration.zero);
       }
     }
+  }
+
+  Future<void> _discardStalePrefix(String path, _DownloadState state) async {
+    // Only the owner of this session's .part reaches here, after its writer
+    // has stopped. Never truncate an inode still being read by a decoder.
+    final part = File('$path.part');
+    try {
+      if (await part.exists()) await part.delete();
+    } on FileSystemException {
+      // Open Windows handles may delay removal. Keep the old validator so
+      // a retry still cannot append bytes from another representation.
+      return;
+    }
+    _mediaIoWorker?.invalidatePartial(path);
+    _videos[path]?._disabled = true;
+    state
+      ..etag = null
+      ..totalLength = null
+      ..available = false
+      ..persistedBytes = 0
+      ..downloadedBytes = 0
+      .._lastSampleAt = null
+      ..bytesPerSecond = 0;
+    if (state._availability?.isCompleted ?? false) state._availability = null;
   }
 
   void _startBackgroundDownload(
@@ -861,8 +919,9 @@ class PlaybackAssetCache extends ChangeNotifier {
       request.headers.addAll(asset.headers);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       if (existingBytes > 0) {
-        if (state.etag != null)
+        if (state.etag != null) {
           request.headers[HttpHeaders.ifRangeHeader] = state.etag!;
+        }
         request.headers[HttpHeaders.rangeHeader] = 'bytes=$existingBytes-';
       }
 
@@ -907,6 +966,9 @@ class PlaybackAssetCache extends ChangeNotifier {
               mediaRangeLength(response, existingBytes) == null) ||
           (existingBytes > 0 && state.etag != null && tag != state.etag)) {
         await response.stream.listen((_) {}).cancel();
+        if (existingBytes > 0 && state.etag != null && tag != state.etag) {
+          return _DownloadAttemptResult.sourceChanged;
+        }
         throw const FormatException('续传范围或资源版本不匹配');
       }
       state.etag = tag;
@@ -1011,6 +1073,7 @@ class PlaybackAssetCache extends ChangeNotifier {
     if (connectionLease.preemptRequested) {
       return _DownloadAttemptResult.preempted;
     }
+    final window = _videos[localPath];
     final operation = await native.startDownload(
       url: url,
       localPath: localPath,
@@ -1020,6 +1083,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       isVideo: asset.type == MediaAssetType.video,
       onProgress: (progress) {
         _applyIoProgress(state, progress);
+        window?.sample(progress);
         if (asset.type == MediaAssetType.video) {
           _mediaIoWorker?.updateStreamAssetState(
             localPath: localPath,
@@ -1037,6 +1101,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       );
       return _DownloadAttemptResult.failed;
     }
+    window?.transfer = operation;
     _mediaIoWorker?.updateStreamAssetState(
       localPath: localPath,
       totalLength: state.totalLength,
@@ -1072,6 +1137,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       return _DownloadAttemptResult.failed;
     } finally {
       connectionLease.clearPreemptHandler();
+      window?.detach();
       _mediaIoWorker?.updateStreamAssetState(
         localPath: localPath,
         totalLength: state.totalLength,
@@ -1112,6 +1178,7 @@ class PlaybackAssetCache extends ChangeNotifier {
     required _PreemptiblePermitLease connectionLease,
   }) async {
     final state = _downloadStateFor(asset);
+    final window = _videos[localPath];
     try {
       if (connectionLease.preemptRequested) {
         return _DownloadAttemptResult.preempted;
@@ -1126,8 +1193,10 @@ class PlaybackAssetCache extends ChangeNotifier {
         isVideo: asset.type == MediaAssetType.video,
         onProgress: (progress) {
           _applyIoProgress(state, progress);
+          window?.sample(progress);
         },
       );
+      window?.transfer = operation;
       _ioMetrics.preemptionHandlerRegistered();
       connectionLease.setPreemptHandler(() {
         _ioMetrics.preemptionRequested();
@@ -1153,6 +1222,7 @@ class PlaybackAssetCache extends ChangeNotifier {
           : _DownloadAttemptResult.failed;
     } finally {
       connectionLease.clearPreemptHandler();
+      window?.detach();
     }
   }
 
@@ -1164,7 +1234,7 @@ class PlaybackAssetCache extends ChangeNotifier {
     state.downloadedBytes = progress.downloadedBytes;
     state.persistedBytes = progress.persistedBytes;
     if (progress.etag != null) state.etag = progress.etag;
-    state.markSample(progress.downloadedBytes);
+    state.markSample(progress.sampleBytes ?? progress.downloadedBytes);
     if (progress.available) state.markAvailable();
     _notifyProgressListeners();
   }
@@ -1184,7 +1254,9 @@ class PlaybackAssetCache extends ChangeNotifier {
           statusCode: result.statusCode,
           message: result.errorMessage ?? '下载失败',
         );
-        return _DownloadAttemptResult.failed;
+        return result.failureStage == 'source_changed'
+            ? _DownloadAttemptResult.sourceChanged
+            : _DownloadAttemptResult.failed;
       case MediaIoWorkerAttemptStatus.finished:
         final actualLength = result.actualLength;
         if (actualLength <= 0) {
@@ -1752,6 +1824,7 @@ class PlaybackAssetCache extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _borrowing?.revoke();
     _activeAssets.clear();
     _progressNotifyTimer?.cancel();
     _progressNotifyTimer = null;
@@ -1922,7 +1995,170 @@ class _PlaybackAssetIoMetrics {
       );
 }
 
+/// One sampling window per video, driven by the existing progress messages.
+/// Never wait for multiple slots. A denied or revoked loan leaves the GET alone.
+class _VideoWindow {
+  _VideoWindow(this.cache, this.songId, this.path, this.state);
+  final PlaybackAssetCache cache;
+  final String songId;
+  final String path;
+  final _DownloadState state;
+  final _clock = Stopwatch();
+  VideoRangeTransfer? transfer;
+  Completer<void>? _cancel;
+  int _baselineMs = 0, _primary = 0;
+  int? _waitingSince;
+  int _target = 1;
+  bool _probe = true;
+  bool _disabled = false;
+  double _singleRate = 0;
+  int _confirmAt = 0, _before = 0, _started = 0;
+
+  int get rank => cache._songPriorities[songId] ?? 2;
+
+  bool get eligible =>
+      !cache._disposed &&
+      !state.complete &&
+      (rank == 0 ||
+          (rank == 1 && !cache._videos.values.any((other) => other.rank == 0)));
+
+  void revoke() {
+    final cancel = _cancel;
+    if (cancel == null || cancel.isCompleted) return;
+    cancel.complete();
+    transfer?.revoke();
+  }
+
+  void detach() {
+    revoke();
+    transfer = null;
+    _clock.stop();
+    _clock.reset();
+    _confirmAt = 0;
+    _waitingSince = null;
+    _baselineMs = 0;
+  }
+
+  void sample(MediaIoWorkerProgress progress) {
+    final total = progress.totalLength;
+    final primary = progress.primaryBytes;
+    final operation = transfer;
+    if (_disabled ||
+        operation == null ||
+        primary == null ||
+        progress.etag == null ||
+        total == null ||
+        total < 4 * mediaMiB) {
+      return;
+    }
+    if (!_clock.isRunning) {
+      _clock.start();
+      _primary = primary;
+      return;
+    }
+    if (_cancel != null || !eligible) return;
+    final now = _clock.elapsedMilliseconds;
+    final elapsed = now - _baselineMs;
+    final committed = progress.persistedBytes;
+    if (cache._mediaIoWorker?.waitingForBytes(path) ?? false) {
+      _waitingSince ??= now;
+    } else {
+      _waitingSince = null;
+    }
+    if (_confirmAt != 0) {
+      // Finish the comparison only after the new continuous prefix is visible.
+      // A burst of speculative traffic alone is not a throughput gain.
+      if (committed < _confirmAt || now == _started) return;
+      final rate = (committed - _before) * 1000 / (now - _started);
+      if (rate < _singleRate * 1.08) {
+        _disabled = true;
+        return;
+      }
+      // Re-evaluate the primary rate too. Don't keep borrowing after a
+      // congested connection recovers just because the first sample was slow.
+      if (elapsed > 0) _singleRate = (primary - _primary) * 1000 / elapsed;
+      _primary = primary;
+      _baselineMs = now;
+      _confirmAt = 0;
+      _probe = false;
+      if (_target < 3) _target++;
+    } else {
+      if (elapsed < 900) return;
+      _singleRate = (primary - _primary) * 1000 / elapsed;
+      _primary = primary;
+      _baselineMs = now;
+    }
+    final duration = state.videoDuration.inMilliseconds;
+    final demand = duration > 0 ? total * 1150 / duration : 512 * 1024;
+    final starved = _waitingSince != null && now - _waitingSince! >= 500;
+    if (_singleRate <= 0 || (_singleRate >= demand && !starved)) {
+      return;
+    }
+    if (cache._borrowing != null ||
+        total - progress.downloadedBytes < (_probe ? 3 : 4) * mediaMiB) {
+      return;
+    }
+    unawaited(_borrow(operation, total));
+  }
+
+  Future<void> _borrow(VideoRangeTransfer operation, int total) async {
+    cache._borrowing = this;
+    final cancel = _cancel = Completer<void>();
+    final pool = cache._downloadConnectionPool;
+    final leases = <_PreemptiblePermitLease>[];
+    int priority() => rank == 0 ? 3 : 5;
+    void hold(_PreemptiblePermitLease lease) {
+      leases.add(lease);
+      cache._ioMetrics.connectionOpened();
+      lease.setPreemptHandler(revoke);
+    }
+
+    try {
+      final first =
+          await pool.acquire(priority: priority, cancel: cancel.future);
+      if (first.preemptRequested ||
+          cancel.isCompleted ||
+          !eligible ||
+          operation != transfer) {
+        first.release();
+        return;
+      }
+      hold(first);
+      final gap = (_probe ? 2 : 3) * mediaMiB;
+      final remaining = total - state.downloadedBytes - gap;
+      if (remaining < mediaMiB) return;
+      while (
+          leases.length < _target && remaining > leases.length * 2 * mediaMiB) {
+        final extra = pool.tryBorrow(priority);
+        if (extra == null) break;
+        hold(extra);
+      }
+      _before = state.downloadedBytes;
+      _started = _clock.elapsedMilliseconds;
+      final used = await operation.accelerate(leases.length, probe: _probe);
+      if (cancel.isCompleted || operation != transfer) return;
+      if (used <= 0) {
+        _disabled = true;
+      } else {
+        _confirmAt = _before + gap + used;
+      }
+    } catch (_) {
+      // Losing speculation is not a failure of the primary stream.
+      _disabled = true;
+    } finally {
+      for (final lease in leases) {
+        cache._ioMetrics.connectionClosed();
+        lease.release();
+      }
+      if (!cancel.isCompleted) cancel.complete();
+      _cancel = null;
+      cache._borrowing = null;
+    }
+  }
+}
+
 class _DownloadState {
+  Duration videoDuration = Duration.zero;
   String? etag;
   int? totalLength;
   int downloadedBytes = 0;
@@ -1990,7 +2226,7 @@ class _DownloadState {
   }
 }
 
-enum _DownloadAttemptResult { finished, preempted, failed }
+enum _DownloadAttemptResult { finished, preempted, failed, sourceChanged }
 
 /// 全资源并发池。正常最多允许 4 条响应流同时拉取并写盘。
 ///
@@ -2027,6 +2263,26 @@ class _AsyncPreemptivePermitPool {
     return request.completer.future;
   }
 
+  _PreemptiblePermitLease? tryBorrow(int Function() priority) {
+    if (_disposed || _active.length >= _limit || _waiters.isNotEmpty) {
+      return null;
+    }
+    return _grant(priority, _sequence++);
+  }
+
+  _PreemptiblePermitLease _grant(int Function() priority, int sequence) {
+    late final _PreemptiblePermitLease lease;
+    lease = _PreemptiblePermitLease(
+      priority: priority,
+      sequence: sequence,
+      onRelease: () {
+        if (_active.remove(lease)) _schedule();
+      },
+    );
+    _active.add(lease);
+    return lease;
+  }
+
   void prioritiesChanged() => _schedule();
 
   void _schedule() {
@@ -2035,16 +2291,7 @@ class _AsyncPreemptivePermitPool {
 
     while (_active.length < _limit && _waiters.isNotEmpty) {
       final request = _waiters.removeAt(0);
-      late final _PreemptiblePermitLease lease;
-      lease = _PreemptiblePermitLease(
-        priority: request.priority,
-        sequence: request.sequence,
-        onRelease: () {
-          if (_active.remove(lease)) _schedule();
-        },
-      );
-      _active.add(lease);
-      request.completer.complete(lease);
+      request.completer.complete(_grant(request.priority, request.sequence));
     }
 
     if (_waiters.isEmpty || _active.length < _limit) return;

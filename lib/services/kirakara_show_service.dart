@@ -545,6 +545,7 @@ class KirakaraShowService extends ChangeNotifier {
     if (pos.isFinite && pos >= 0) {
       _enginePosition = Duration(milliseconds: (pos * 1000).round());
     }
+    final firstDuration = _engineDuration == Duration.zero;
     if (duration.isFinite && duration > 0) {
       _engineDuration = Duration(milliseconds: (duration * 1000).round());
     }
@@ -555,6 +556,9 @@ class KirakaraShowService extends ChangeNotifier {
     final songId = state.currentItem?.song.id;
     final loadedCurrentItem =
         itemId != null && itemId == _loadedItemId && songId == _loadedSongId;
+    if (firstDuration && loadedCurrentItem && _engineDuration > Duration.zero) {
+      _assetCache?.noteVideoDuration(state.currentItem!.song, _engineDuration);
+    }
     final hud = _bufferingHud;
     if (hud != null) {
       final preparing = itemId != null && _preparingItemId == itemId;

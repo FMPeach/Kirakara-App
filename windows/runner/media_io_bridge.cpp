@@ -664,13 +664,15 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       return;
     }
     const auto range_total = ExpectedLengthFromResponse(request, existing_bytes);
-    if ((continuation_total_ > 0 &&
-         (status_code != HTTP_STATUS_PARTIAL_CONTENT || range_total != continuation_total_)) ||
-        !IdentityEncoding(request) ||
+    const bool source_changed =
         (existing_bytes && !previous_tag_.empty() && previous_tag_ != etag) ||
+        (continuation_total_ > 0 && status_code == HTTP_STATUS_OK);
+    if (source_changed || (continuation_total_ > 0 && range_total != continuation_total_) ||
+        !IdentityEncoding(request) ||
         (status_code == HTTP_STATUS_PARTIAL_CONTENT &&
          (range_total <= 0 || !MatchesRange(request, existing_bytes, range_total, range_total)))) {
-      Fail("Unexpected media representation or byte range", "response_range");
+      Fail("Unexpected media representation or byte range",
+           source_changed ? "source_changed" : "response_range");
       CloseRequest(request);
       WinHttpCloseHandle(connection);
       return;

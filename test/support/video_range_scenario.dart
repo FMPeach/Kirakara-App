@@ -3,6 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kirakara_app/domain/media_asset.dart';
+import 'package:kirakara_app/domain/song.dart';
+import 'package:kirakara_app/services/playback_asset_cache.dart';
 import 'package:kirakara_app/services/playback_media_io_worker.dart';
 import 'package:kirakara_app/services/video_range_batch.dart';
 import 'package:kirakara_app/services/windows_native_media_io.dart';
@@ -17,6 +20,65 @@ enum RangeCase {
   expired,
   cancelled,
   reordered
+}
+
+/// A primary changes versions between a short read and the retry. Even if
+/// the origin wrongly responds with 206, no prefix from v1 may survive.
+Future<void> checkVideoReplacement({bool native = false}) async {
+  final dir = await Directory.systemTemp.createTemp('kirakara-version-');
+  final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  final url = 'http://127.0.0.1:${origin.port}/v.mp4';
+  final cache = PlaybackAssetCache(
+      baseUrl: url,
+      cacheDir: dir,
+      enableNativeMediaIo: native,
+      retryDelay: Duration.zero);
+  final asset =
+      MediaAsset(id: 'v', type: MediaAssetType.video, uri: Uri.parse(url));
+  final song =
+      Song(id: '1', title: 'test', category: 'fixture', assets: [asset]);
+  final requestRanges = <String?>[];
+  const total = 2 * mediaMiB;
+  origin.listen((req) async {
+    final range = req.headers.value('range');
+    requestRanges.add(range);
+    final res = req.response;
+    if (requestRanges.length == 1) {
+      res.headers.set('etag', '"v1"');
+      res.contentLength = total;
+      final socket = await res.detachSocket();
+      socket.add(Uint8List(mediaMiB));
+      await socket.flush();
+      await socket.close();
+      return;
+    }
+    res.headers.set('etag', '"v2"');
+    var start = 0;
+    if (range != null) {
+      expect(req.headers.value('if-range'), '"v1"');
+      start = int.parse(range.substring(6, range.length - 1));
+      res.statusCode = 206;
+      res.headers.set('content-range', 'bytes $start-${total - 1}/$total');
+    }
+    res.contentLength = total - start;
+    res.add(Uint8List(total - start)..fillRange(0, total - start, 42));
+    try {
+      await res.close();
+    } on IOException {
+      // The mismatched continuation can be rejected before its last byte.
+    }
+  });
+  try {
+    await cache.ensureSongAssets(song).timeout(const Duration(seconds: 10));
+    expect(requestRanges, [null, startsWith('bytes='), null]);
+    final data = await File(asset.cachedPath!).readAsBytes();
+    expect(data.length, total);
+    expect(data.every((b) => b == 42), isTrue);
+  } finally {
+    cache.dispose();
+    await origin.close(force: true);
+    await dir.delete(recursive: true);
+  }
 }
 
 /// A real loopback origin shared by the native Windows and isolate suites.

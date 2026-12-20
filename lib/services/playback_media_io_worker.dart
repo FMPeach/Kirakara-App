@@ -208,6 +208,10 @@ class PlaybackMediaIoWorker {
     );
   }
 
+  void invalidatePartial(String localPath) {
+    _commands?.send({'type': 'invalidatePartial', 'localPath': localPath});
+  }
+
   void updateStreamAssetState({
     required String localPath,
     required int? totalLength,
@@ -340,6 +344,7 @@ class PlaybackMediaIoWorker {
           peakBufferedBytes: raw['peakBufferedBytes']! as int,
           statusCode: raw['statusCode'] as int?,
           errorMessage: raw['errorMessage'] as String?,
+          failureStage: raw['failureStage'] as String?,
         ),
       );
       return;
@@ -469,6 +474,8 @@ class _MediaIoWorkerRuntime {
           downloadStates.putIfAbsent(localPath, _WorkerDownloadState.new);
           return null;
         }));
+      case 'invalidatePartial':
+        downloadStates.remove(raw['localPath']);
       case 'updateAssetState':
         final localPath = raw['localPath'];
         if (localPath is String) {
@@ -722,7 +729,9 @@ class _MediaIoWorkerRuntime {
   }) async {
     final id = ++_nextProxy;
     final grant = _proxyGrants[id] = Completer<bool>();
+    var disconnected = false;
     void cancel() {
+      disconnected = true;
       _proxyGrants.remove(id)?.complete(false);
       _upstreams.remove(id)?.close();
     }
@@ -733,7 +742,9 @@ class _MediaIoWorkerRuntime {
     try {
       if (!await grant.future
               .timeout(const Duration(seconds: 10), onTimeout: () => false) ||
-          shuttingDown) {
+          shuttingDown ||
+          disconnected) {
+        if (disconnected) return (streams: 0, bytes: 0);
         request.response.statusCode = HttpStatus.serviceUnavailable;
         await request.response.close();
         return (streams: 0, bytes: 0);
@@ -746,7 +757,8 @@ class _MediaIoWorkerRuntime {
       if (rangeHeader != null) {
         remoteRequest.headers[HttpHeaders.rangeHeader] = rangeHeader;
       }
-      final remoteResponse = await client.send(remoteRequest);
+      final remoteResponse =
+          await client.send(remoteRequest).timeout(const Duration(seconds: 10));
       request.response.statusCode = remoteResponse.statusCode;
       final contentType = remoteResponse.headers[HttpHeaders.contentTypeHeader];
       if (contentType != null) {
@@ -797,6 +809,10 @@ class _MediaIoWorkerRuntime {
     var flushes = 0;
     var bytes = 0;
     var waiting = false;
+    final generation = downloadStates[localPath];
+    var disconnected = false;
+    unawaited(response.done.then<void>((_) => disconnected = true,
+        onError: (_) => disconnected = true));
     try {
       await raf.setPosition(start);
       var remaining = end - start + 1;
@@ -804,7 +820,7 @@ class _MediaIoWorkerRuntime {
       var lastGrowthAt = DateTime.now();
       const chunkSize = 256 * 1024;
       const noGrowthTimeout = Duration(seconds: 5);
-      while (remaining > 0) {
+      while (remaining > 0 && !disconnected && !shuttingDown) {
         final currentLen = await raf.length();
         final available = (currentLen - readPosition).clamp(0, remaining);
         if (waiting != (available <= 0)) {
@@ -812,8 +828,8 @@ class _MediaIoWorkerRuntime {
           _readWait(localPath, waiting);
         }
         if (available <= 0) {
-          final producerActive =
-              downloadStates[localPath]?.producerActive ?? false;
+          if (generation != downloadStates[localPath]) break;
+          final producerActive = generation?.producerActive ?? false;
           if (!producerActive &&
               DateTime.now().difference(lastGrowthAt) >= noGrowthTimeout) {
             break;
@@ -920,6 +936,7 @@ class _WorkerDownloadTask {
   VideoRangeBatch? _batch;
   int _primary = 0;
   bool _switching = false;
+  bool _sourceChanged = false;
 
   Future<int> accelerate(int lanes, bool probe) async {
     final total = _totalLength;
@@ -996,9 +1013,12 @@ class _WorkerDownloadTask {
       next.headers[HttpHeaders.ifRangeHeader] = tag;
       next.headers[HttpHeaders.rangeHeader] = 'bytes=$offset-';
       response = await client.send(next).timeout(const Duration(seconds: 10));
-      if (response.statusCode != 206 ||
+      _sourceChanged = response.statusCode == 200 ||
+          (response.statusCode == 206 &&
+              strongMediaTag(response.headers[HttpHeaders.etagHeader]) != tag);
+      if (_sourceChanged ||
+          response.statusCode != 206 ||
           !mediaIdentityEncoding(response) ||
-          strongMediaTag(response.headers[HttpHeaders.etagHeader]) != tag ||
           mediaRangeLength(response, offset) != total) {
         throw const FormatException('分段续传时资源或字节范围改变');
       }
@@ -1066,12 +1086,13 @@ class _WorkerDownloadTask {
         return;
       }
       final tag = strongMediaTag(response.headers[HttpHeaders.etagHeader]);
-      if (!mediaIdentityEncoding(response) ||
+      _sourceChanged = existingBytes > 0 &&
+          sharedState.etag != null &&
+          tag != sharedState.etag;
+      if (_sourceChanged ||
+          !mediaIdentityEncoding(response) ||
           (response.statusCode == HttpStatus.partialContent &&
-              mediaRangeLength(response, existingBytes) == null) ||
-          (existingBytes > 0 &&
-              sharedState.etag != null &&
-              tag != sharedState.etag)) {
+              mediaRangeLength(response, existingBytes) == null)) {
         await response.stream.listen((_) {}).cancel();
         throw const FormatException('续传范围或资源版本不匹配');
       }
@@ -1185,6 +1206,7 @@ class _WorkerDownloadTask {
         'peakBufferedBytes': _peakBufferedBytes,
         'statusCode': statusCode,
         'errorMessage': errorMessage,
+        if (_sourceChanged) 'failureStage': 'source_changed',
       });
       if (!_done.isCompleted) _done.complete();
     }
