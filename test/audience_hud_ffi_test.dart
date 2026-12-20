@@ -30,6 +30,12 @@ void main() {
     expect(host.audienceHud.setImage(null), isTrue);
     final hasAction = DynamicLibrary.open(path!)
         .providesSymbol('show_host_notify_playback_action');
+    final hasBuffering =
+        DynamicLibrary.open(path).providesSymbol('show_host_set_buffering_hud');
+    expect(host.audienceHud.supportsBuffering, hasBuffering);
+    expect(host.audienceHud.setBufferingRate(0), hasBuffering);
+    expect(host.audienceHud.setBufferingRate(356 * 1024), hasBuffering);
+    expect(host.audienceHud.setBufferingRate(null), hasBuffering);
     expect(
         host.audienceHud
             .notifyPlaybackAction((action: PlaybackAction.pause, sequence: 1)),

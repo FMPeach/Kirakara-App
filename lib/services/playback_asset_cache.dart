@@ -441,6 +441,44 @@ class PlaybackAssetCache extends ChangeNotifier {
     return null;
   }
 
+  /// Only sample an active wait. Unlike queue progress, this never stats files
+  /// or includes another song, a cover, or an already completed .part.
+  BufferingDownload? bufferingDownload(Song song, {required bool preparing}) {
+    var pending = false;
+    var waitingForBytes = false;
+    var rate = 0.0;
+    final now = DateTime.now();
+    for (final asset in song.assets) {
+      final video = asset.type == MediaAssetType.video;
+      if ((!preparing && !video) ||
+          !_isPlaybackAsset(asset) ||
+          asset.uri.isScheme('file')) {
+        continue;
+      }
+      final path = _localPathFor(asset);
+      final state = _downloadStates[path];
+      if (state == null || state.failed || state.complete) continue;
+      if (!_activeAssets.containsKey(path) && !(preparing && !state.available)) {
+        continue;
+      }
+      pending = true;
+      // Android reads the growing file directly. On desktop a decoder can
+      // miss deadlines even while the HTTP reader has plenty of data.
+      if (video &&
+          (Platform.isAndroid ||
+              (_mediaIoWorker?.waitingForBytes(path) ?? true))) {
+        waitingForBytes = true;
+      }
+      final sample = state._lastSampleAt;
+      if (sample != null && now.difference(sample) < const Duration(seconds: 1)) {
+        rate += state.bytesPerSecond;
+      }
+    }
+    return pending
+        ? (bytesPerSecond: rate.round(), waitingForBytes: waitingForBytes)
+        : null;
+  }
+
   PlaybackAssetProgress progressForSong(Song song) {
     var totalBytes = 0;
     var downloadedBytes = 0;
@@ -2058,6 +2096,8 @@ class _PreemptiblePermitLease {
 
   static void _noop() {}
 }
+
+typedef BufferingDownload = ({int bytesPerSecond, bool waitingForBytes});
 
 class PlaybackAssetProgress {
   const PlaybackAssetProgress({

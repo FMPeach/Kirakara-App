@@ -103,7 +103,11 @@ class PlaybackMediaIoWorker {
   bool _disposed = false;
   final Map<int, _PendingDownload> _downloads = {};
   final Map<int, Completer<dynamic>> _requests = {};
+  final Map<String, int> _waitingReaders = {};
   Completer<void>? _stopped;
+
+  bool waitingForBytes(String localPath) =>
+      _waitingReaders.containsKey(localPath);
 
   Future<MediaIoWorkerDownload> startDownload({
     required String url,
@@ -217,6 +221,16 @@ class PlaybackMediaIoWorker {
   void _handleEvent(dynamic raw) {
     if (raw is! Map) return;
     final type = raw['type'];
+    if (type == 'readWait') {
+      final path = raw['localPath']! as String;
+      final count = (_waitingReaders[path] ?? 0) + (raw['delta']! as int);
+      if (count > 0) {
+        _waitingReaders[path] = count;
+      } else {
+        _waitingReaders.remove(path);
+      }
+      return;
+    }
     if (type == 'ready') {
       final port = raw['port'];
       if (port is SendPort && !(_ready?.isCompleted ?? true)) {
@@ -498,13 +512,19 @@ class _MediaIoWorkerRuntime {
         return;
       }
       if (await _shouldProxyRemote(asset, range.start)) {
-        final proxy = await _proxyRemoteRange(
-          request: request,
-          asset: asset,
-          rangeHeader: rangeHeader,
-        );
-        remoteProxyStreams = proxy.streams;
-        remoteProxyBytes = proxy.bytes;
+        final fetching = request.method == 'GET';
+        if (fetching) _readWait(asset.localPath, true);
+        try {
+          final proxy = await _proxyRemoteRange(
+            request: request,
+            asset: asset,
+            rangeHeader: rangeHeader,
+          );
+          remoteProxyStreams = proxy.streams;
+          remoteProxyBytes = proxy.bytes;
+        } finally {
+          if (fetching) _readWait(asset.localPath, false);
+        }
         return;
       }
       final contentLength = range.end - range.start + 1;
@@ -659,6 +679,15 @@ class _MediaIoWorkerRuntime {
     return (streams: 1, bytes: contentLength ?? 0);
   }
 
+  // Report edges only. Multiple range requests can overlap for the same file.
+  void _readWait(String localPath, bool waiting) {
+    mainPort.send({
+      'type': 'readWait',
+      'localPath': localPath,
+      'delta': waiting ? 1 : -1,
+    });
+  }
+
   Future<({int flushes, int bytes})> _writeProgressiveRange({
     required HttpResponse response,
     required File source,
@@ -674,6 +703,7 @@ class _MediaIoWorkerRuntime {
     }
     var flushes = 0;
     var bytes = 0;
+    var waiting = false;
     try {
       await raf.setPosition(start);
       var remaining = end - start + 1;
@@ -684,6 +714,10 @@ class _MediaIoWorkerRuntime {
       while (remaining > 0) {
         final currentLen = await raf.length();
         final available = (currentLen - readPosition).clamp(0, remaining);
+        if (waiting != (available <= 0)) {
+          waiting = available <= 0;
+          _readWait(localPath, waiting);
+        }
         if (available <= 0) {
           final producerActive =
               downloadStates[localPath]?.producerActive ?? false;
@@ -708,6 +742,7 @@ class _MediaIoWorkerRuntime {
       await response.flush();
       flushes++;
     } finally {
+      if (waiting) _readWait(localPath, false);
       await raf.close();
     }
     await response.close();

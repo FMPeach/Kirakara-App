@@ -147,6 +147,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
       playbackService: playbackService,
       assetCache: _assetCache,
       slotManager: _slotManager,
+      bufferingHudEnabled: () => settingsService.audienceOverlay.actionEnabled,
     )..start(engine: widget.androidShow);
     displayManager = DisplayManager(supportsIndependentStage: !Platform.isAndroid);
     castService = CastService();

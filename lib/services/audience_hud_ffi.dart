@@ -62,6 +62,8 @@ typedef _SetStateN = Bool Function(Pointer<Void>, Pointer<_HudState>);
 typedef _SetState = bool Function(Pointer<Void>, Pointer<_HudState>);
 typedef _NotifyActionN = Bool Function(Pointer<Void>, Uint32, Uint64);
 typedef _NotifyAction = bool Function(Pointer<Void>, int, int);
+typedef _SetBufferingN = Bool Function(Pointer<Void>, Bool, Uint64);
+typedef _SetBuffering = bool Function(Pointer<Void>, bool, int);
 typedef _SetImageN = Bool Function(Pointer<Void>, Pointer<_QrImage>);
 typedef _SetImage = bool Function(Pointer<Void>, Pointer<_QrImage>);
 typedef _LanCallback = Void Function(Pointer<Void>, Uint64, Bool);
@@ -95,17 +97,30 @@ class AudienceHudFFI implements AudienceHudSink {
     } on ArgumentError {
       _notifyAction = null;
     }
+    if (library.providesSymbol('show_host_set_buffering_hud')) {
+      _setBuffering = library.lookupFunction<_SetBufferingN, _SetBuffering>(
+          'show_host_set_buffering_hud');
+    }
   }
   final Pointer<Void> _host;
   _SetState? _state;
   _SetImage? _image;
   _SetCallback? _callback;
   _NotifyAction? _notifyAction;
+  _SetBuffering? _setBuffering;
   NativeCallable<_LanCallback>? _listener;
   void Function()? _onLanChanged;
   int _revision = 0;
   bool _disposed = false;
   PhoneOrderQrImage? _lastImage;
+
+  bool get supportsBuffering => _setBuffering != null;
+
+  /// null hides the tile. A stalled transfer explicitly reports zero.
+  bool setBufferingRate(int? bytesPerSecond) =>
+      !_disposed &&
+      (_setBuffering?.call(_host, bytesPerSecond != null, bytesPerSecond ?? 0) ??
+          false);
 
   @override
   bool notifyPlaybackAction(PlaybackActionEvent event) {

@@ -10,6 +10,7 @@ import '../domain/song.dart';
 import '../domain/stage_overlay_state.dart';
 import 'kirakara_show_ffi.dart';
 import 'audience_hud_ffi.dart';
+import 'buffering_hud.dart';
 import 'playback_asset_cache.dart';
 import 'playback_service.dart';
 import 'playback_slot.dart';
@@ -21,11 +22,13 @@ class KirakaraShowService extends ChangeNotifier {
     required PlaybackService playbackService,
     PlaybackAssetCache? assetCache,
     PlaybackSlotManager? slotManager,
+    this.bufferingHudEnabled,
   })  : _playbackService = playbackService,
         _assetCache = assetCache,
         _slotManager = slotManager;
 
   final PlaybackService _playbackService;
+  final bool Function()? bufferingHudEnabled;
   bool Function(VoidCallback retry)? authorizePlayback;
   final PlaybackAssetCache? _assetCache;
   final PlaybackSlotManager? _slotManager;
@@ -51,6 +54,9 @@ class KirakaraShowService extends ChangeNotifier {
   Duration _enginePosition = Duration.zero;
   Duration _engineDuration = Duration.zero;
   bool _isBuffering = false;
+  final _hudClock = Stopwatch();
+  BufferingHud? _bufferingHud;
+  int? _waitingForAssets;
   bool _isShowLoading = false;
   int? _showLoadingGeneration;
   final PreviewTimeNotifier _previewTime = PreviewTimeNotifier();
@@ -81,6 +87,10 @@ class KirakaraShowService extends ChangeNotifier {
       return;
     }
     _started = true;
+    if (_assetCache != null && _ffi!.audienceHud.supportsBuffering) {
+      _bufferingHud = BufferingHud(_ffi!.audienceHud.setBufferingRate);
+      _hudClock.start();
+    }
     _playbackService.addListener(_syncWithPlayback);
     _slotManager?.addListener(_syncPreparedSlot);
     if (Platform.isAndroid) _assetCache?.addListener(_syncPreparedSlot);
@@ -96,6 +106,9 @@ class KirakaraShowService extends ChangeNotifier {
       _slotManager?.removeListener(_syncPreparedSlot);
       if (Platform.isAndroid) _assetCache?.removeListener(_syncPreparedSlot);
       _framePoller?.cancel();
+      _bufferingHud?.clear();
+      _bufferingHud = null;
+      _hudClock.stop();
       _started = false;
     }
     _prepareGeneration++;
@@ -172,6 +185,12 @@ class KirakaraShowService extends ChangeNotifier {
     _syncKey(ffi, state);
     final item = state.currentItem;
 
+    if (!state.isPlaying ||
+        item == null ||
+        (item.id != _loadedItemId && item.id != _preparingItemId) ||
+        _lastReplayRevision != _playbackService.replayRevision) {
+      _bufferingHud?.clear();
+    }
     if (item == null) {
       _prepareGeneration++;
       _showNeedsAsyncWake = true;
@@ -365,7 +384,9 @@ class KirakaraShowService extends ChangeNotifier {
       // 外链 DASH 同样进入播放周期缓存：视频渐进，音频完整落盘。
       if (_assetCache != null) {
         _assetCache.validateRequiredPlaybackAssets(item.song);
+        _waitingForAssets = generation;
         await _assetCache.ensurePlaybackAssets(item.song);
+        if (_waitingForAssets == generation) _waitingForAssets = null;
       }
       if (!_isCurrentPreparation(item, generation)) return;
 
@@ -534,6 +555,27 @@ class KirakaraShowService extends ChangeNotifier {
     final songId = state.currentItem?.song.id;
     final loadedCurrentItem =
         itemId != null && itemId == _loadedItemId && songId == _loadedSongId;
+    final hud = _bufferingHud;
+    if (hud != null) {
+      final preparing = itemId != null && _preparingItemId == itemId;
+      if (!_isBuffering ||
+          !state.isPlaying ||
+          itemId == null ||
+          (!preparing && !loadedCurrentItem) ||
+          bufferingHudEnabled?.call() == false) {
+        hud.clear();
+      } else if (!preparing || _waitingForAssets == _prepareGeneration) {
+        // A warm slot or a native load is not itself a download. Keep a cold
+        // start's existing indicator until the host takes over.
+        hud.update(
+          itemId: itemId,
+          nowMs: _hudClock.elapsedMilliseconds,
+          preparing: preparing,
+          download: _assetCache!.bufferingDownload(state.currentSong!,
+              preparing: preparing),
+        );
+      }
+    }
     if (!loadedCurrentItem || _preparingItemId != null) {
       return;
     }
@@ -727,7 +769,9 @@ class KirakaraShowService extends ChangeNotifier {
           _started &&
           cache != null &&
           song != null) {
+        _waitingForAssets = generation;
         await cache.ensureSongAssets(song);
+        if (_waitingForAssets == generation) _waitingForAssets = null;
         if (generation != _prepareGeneration || !_started) return false;
         for (final asset in song.assets) {
           if (asset.type != MediaAssetType.video) continue;
