@@ -45,6 +45,7 @@ class WindowsNativeMediaIo {
     required Map<String, String> headers,
     required int readyBytes,
     required bool isVideo,
+    String? previousTag,
     required void Function(MediaIoWorkerProgress progress) onProgress,
   }) async {
     if (!await isAvailable() || _disposed) return null;
@@ -55,14 +56,14 @@ class WindowsNativeMediaIo {
         'url': url,
         'localPath': localPath,
         'headers': headers,
+        if (previousTag != null) 'previousTag': previousTag,
         'initialFlushBytes': isVideo ? readyBytes : 1024 * 1024,
       });
     } on MissingPluginException {
       _disable();
       return null;
     } on PlatformException {
-      // A bridge/startup incompatibility is a capability failure. Keep this
-      // process clean and immediately use the Dart worker for this attempt.
+      // Keep failures on the native retry path.
       _disable();
       return null;
     }
@@ -116,6 +117,7 @@ class WindowsNativeMediaIo {
             downloadedBytes: downloadedBytes,
             persistedBytes: persistedBytes,
             available: persistedBytes >= threshold,
+            etag: raw['etag'] as String?,
           ),
         );
         final status = raw['status'];

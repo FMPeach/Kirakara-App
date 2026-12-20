@@ -4,6 +4,9 @@ import 'dart:isolate';
 
 import 'package:http/http.dart' as http;
 
+import 'package:http/io_client.dart';
+
+import 'media_range.dart';
 import 'media_stream_pump.dart';
 
 enum MediaIoWorkerAttemptStatus { finished, preempted, failed }
@@ -14,12 +17,14 @@ class MediaIoWorkerProgress {
     required this.downloadedBytes,
     required this.persistedBytes,
     required this.available,
+    this.etag,
   });
 
   final int? totalLength;
   final int downloadedBytes;
   final int persistedBytes;
   final bool available;
+  final String? etag;
 }
 
 class MediaIoWorkerAttemptResult {
@@ -89,7 +94,25 @@ class MediaIoWorkerDownload {
 /// Only commands and low-rate progress snapshots cross the isolate boundary;
 /// downloaded media bytes stay in the worker from socket to file/server.
 class PlaybackMediaIoWorker {
-  PlaybackMediaIoWorker({this.onServerMetrics});
+  PlaybackMediaIoWorker({this.onServerMetrics, this.reserveProxy});
+
+  final Future<void Function()?> Function(Future<void> disconnected)?
+      reserveProxy;
+  final Map<int, Completer<void>> _proxies = {};
+
+  Future<void> _reserve(int id) async {
+    final done = _proxies[id] = Completer<void>();
+    final release = await reserveProxy?.call(done.future);
+    if (!done.isCompleted && !_disposed) {
+      _commands?.send({
+        'type': 'proxyGrant',
+        'id': id,
+        'granted': reserveProxy == null || release != null
+      });
+      await done.future;
+    }
+    release?.call();
+  }
 
   final void Function(MediaIoWorkerServerMetrics metrics)? onServerMetrics;
 
@@ -221,6 +244,14 @@ class PlaybackMediaIoWorker {
   void _handleEvent(dynamic raw) {
     if (raw is! Map) return;
     final type = raw['type'];
+    if (type == 'proxyStart') {
+      unawaited(_reserve(raw['id'] as int));
+      return;
+    }
+    if (type == 'proxyEnd') {
+      _proxies.remove(raw['id'])?.complete();
+      return;
+    }
     if (type == 'readWait') {
       final path = raw['localPath']! as String;
       final count = (_waitingReaders[path] ?? 0) + (raw['delta']! as int);
@@ -260,6 +291,7 @@ class PlaybackMediaIoWorker {
           downloadedBytes: raw['downloadedBytes']! as int,
           persistedBytes: raw['persistedBytes']! as int,
           available: raw['available']! as bool,
+          etag: raw['etag'] as String?,
         ),
       );
       return;
@@ -309,6 +341,10 @@ class PlaybackMediaIoWorker {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    for (final done in _proxies.values) {
+      done.complete();
+    }
+    _proxies.clear();
     final starting = _starting;
     if (starting != null) {
       try {
@@ -367,7 +403,9 @@ class _MediaIoWorkerRuntime {
   _MediaIoWorkerRuntime(this.mainPort);
 
   final SendPort mainPort;
-  final http.Client client = http.Client();
+  int _nextProxy = 0;
+  final _proxyGrants = <int, Completer<bool>>{};
+  final _upstreams = <int, IOClient>{};
   final Map<int, _WorkerDownloadTask> downloads = {};
   final Map<String, _WorkerStreamAsset> streamAssets = {};
   final Map<String, _WorkerDownloadState> downloadStates = {};
@@ -377,6 +415,8 @@ class _MediaIoWorkerRuntime {
   void handleCommand(dynamic raw) {
     if (raw is! Map || shuttingDown) return;
     switch (raw['type']) {
+      case 'proxyGrant':
+        _proxyGrants.remove(raw['id'])?.complete(raw['granted'] == true);
       case 'download':
         _startDownload(raw);
       case 'cancel':
@@ -423,7 +463,6 @@ class _MediaIoWorkerRuntime {
     task = _WorkerDownloadTask(
       id: id,
       mainPort: mainPort,
-      client: client,
       url: raw['url']! as String,
       localPath: raw['localPath']! as String,
       headers: Map<String, String>.from(raw['headers']! as Map),
@@ -511,9 +550,9 @@ class _MediaIoWorkerRuntime {
         await request.response.close();
         return;
       }
-      if (await _shouldProxyRemote(asset, range.start)) {
-        final fetching = request.method == 'GET';
-        if (fetching) _readWait(asset.localPath, true);
+      if (request.method == 'GET' &&
+          await _shouldProxyRemote(asset, range.start)) {
+        _readWait(asset.localPath, true);
         try {
           final proxy = await _proxyRemoteRange(
             request: request,
@@ -523,7 +562,7 @@ class _MediaIoWorkerRuntime {
           remoteProxyStreams = proxy.streams;
           remoteProxyBytes = proxy.bytes;
         } finally {
-          if (fetching) _readWait(asset.localPath, false);
+          _readWait(asset.localPath, false);
         }
         return;
       }
@@ -648,35 +687,56 @@ class _MediaIoWorkerRuntime {
     required _WorkerStreamAsset asset,
     required String? rangeHeader,
   }) async {
-    final remoteRequest = http.Request('GET', Uri.parse(asset.url));
-    remoteRequest.headers.addAll(asset.headers);
-    if (rangeHeader != null) {
-      remoteRequest.headers[HttpHeaders.rangeHeader] = rangeHeader;
+    final id = ++_nextProxy;
+    final grant = _proxyGrants[id] = Completer<bool>();
+    void cancel() {
+      _proxyGrants.remove(id)?.complete(false);
+      _upstreams.remove(id)?.close();
     }
-    final remoteResponse = await client.send(remoteRequest);
-    request.response.statusCode = remoteResponse.statusCode;
-    final contentType = remoteResponse.headers[HttpHeaders.contentTypeHeader];
-    if (contentType != null) {
-      request.response.headers.contentType = ContentType.parse(contentType);
-    }
-    final contentLength = remoteResponse.contentLength;
-    if (contentLength != null && contentLength >= 0) {
-      request.response.headers.contentLength = contentLength;
-    }
-    for (final header in const [
-      HttpHeaders.acceptRangesHeader,
-      HttpHeaders.contentRangeHeader,
-    ]) {
-      final value = remoteResponse.headers[header];
-      if (value != null) request.response.headers.set(header, value);
-    }
-    if (request.method == 'HEAD') {
+
+    unawaited(request.response.done
+        .then<void>((_) => cancel(), onError: (_) => cancel()));
+    mainPort.send({'type': 'proxyStart', 'id': id});
+    try {
+      if (!await grant.future
+              .timeout(const Duration(seconds: 10), onTimeout: () => false) ||
+          shuttingDown) {
+        request.response.statusCode = HttpStatus.serviceUnavailable;
+        await request.response.close();
+        return (streams: 0, bytes: 0);
+      }
+      final client =
+          _upstreams[id] = IOClient(HttpClient()..autoUncompress = false);
+      final remoteRequest = http.Request('GET', Uri.parse(asset.url));
+      remoteRequest.headers.addAll(asset.headers);
+      remoteRequest.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
+      if (rangeHeader != null) {
+        remoteRequest.headers[HttpHeaders.rangeHeader] = rangeHeader;
+      }
+      final remoteResponse = await client.send(remoteRequest);
+      request.response.statusCode = remoteResponse.statusCode;
+      final contentType = remoteResponse.headers[HttpHeaders.contentTypeHeader];
+      if (contentType != null) {
+        request.response.headers.contentType = ContentType.parse(contentType);
+      }
+      final contentLength = remoteResponse.contentLength;
+      if (contentLength != null && contentLength >= 0) {
+        request.response.headers.contentLength = contentLength;
+      }
+      for (final header in const [
+        HttpHeaders.acceptRangesHeader,
+        HttpHeaders.contentRangeHeader,
+      ]) {
+        final value = remoteResponse.headers[header];
+        if (value != null) request.response.headers.set(header, value);
+      }
+      await request.response.addStream(remoteResponse.stream);
       await request.response.close();
       return (streams: 1, bytes: contentLength ?? 0);
+    } finally {
+      cancel();
+      mainPort.send({'type': 'proxyEnd', 'id': id});
     }
-    await request.response.addStream(remoteResponse.stream);
-    await request.response.close();
-    return (streams: 1, bytes: contentLength ?? 0);
   }
 
   // Report edges only. Multiple range requests can overlap for the same file.
@@ -762,6 +822,14 @@ class _MediaIoWorkerRuntime {
   Future<void> _shutdown() async {
     if (shuttingDown) return;
     shuttingDown = true;
+    for (final grant in _proxyGrants.values) {
+      grant.complete(false);
+    }
+    _proxyGrants.clear();
+    for (final upstream in _upstreams.values) {
+      upstream.close();
+    }
+    _upstreams.clear();
     for (final download in downloads.values.toList(growable: false)) {
       download.cancel();
     }
@@ -770,7 +838,6 @@ class _MediaIoWorkerRuntime {
       eagerError: false,
     );
     await streamServer?.close(force: true);
-    client.close();
   }
 }
 
@@ -778,7 +845,6 @@ class _WorkerDownloadTask {
   _WorkerDownloadTask({
     required this.id,
     required this.mainPort,
-    required this.client,
     required this.url,
     required this.localPath,
     required this.headers,
@@ -791,7 +857,10 @@ class _WorkerDownloadTask {
 
   final int id;
   final SendPort mainPort;
-  final http.Client client;
+  // Cancellation closes just this transfer, including a pending send().
+  final client = IOClient(HttpClient()
+    ..autoUncompress = false
+    ..connectionTimeout = const Duration(seconds: 10));
   final String url;
   final String localPath;
   final Map<String, String> headers;
@@ -818,6 +887,7 @@ class _WorkerDownloadTask {
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
+    client.close();
     _pump?.cancel();
   }
 
@@ -834,6 +904,10 @@ class _WorkerDownloadTask {
       var existingBytes = await partFile.exists() ? await partFile.length() : 0;
       final request = http.Request('GET', Uri.parse(url));
       request.headers.addAll(headers);
+      request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
+      if (existingBytes > 0 && sharedState.etag != null) {
+        request.headers[HttpHeaders.ifRangeHeader] = sharedState.etag!;
+      }
       if (existingBytes > 0) {
         request.headers[HttpHeaders.rangeHeader] = 'bytes=$existingBytes-';
       }
@@ -846,7 +920,7 @@ class _WorkerDownloadTask {
       }
       if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
         await response.stream.drain<void>();
-        if (existingBytes > 0) {
+        if (confirmedMediaEnd(response, existingBytes, sharedState.etag)) {
           actualLength = existingBytes;
           _totalLength = existingBytes;
           _downloadedBytes = existingBytes;
@@ -858,7 +932,7 @@ class _WorkerDownloadTask {
           _sendProgress(force: true);
           status = MediaIoWorkerAttemptStatus.finished;
         } else {
-          errorMessage = '服务器拒绝了空文件续传请求';
+          errorMessage = '无法确认续传文件完整性';
         }
         return;
       }
@@ -868,6 +942,17 @@ class _WorkerDownloadTask {
         errorMessage = '服务器返回 HTTP ${response.statusCode}';
         return;
       }
+      final tag = strongMediaTag(response.headers[HttpHeaders.etagHeader]);
+      if (!mediaIdentityEncoding(response) ||
+          (response.statusCode == HttpStatus.partialContent &&
+              mediaRangeLength(response, existingBytes) == null) ||
+          (existingBytes > 0 &&
+              sharedState.etag != null &&
+              tag != sharedState.etag)) {
+        await response.stream.listen((_) {}).cancel();
+        throw const FormatException('续传范围或资源版本不匹配');
+      }
+      sharedState.etag = tag;
       final append =
           response.statusCode == HttpStatus.partialContent && existingBytes > 0;
       if (!append) existingBytes = 0;
@@ -928,7 +1013,7 @@ class _WorkerDownloadTask {
       final expectedLength = _expectedLength(response, existingBytes);
       if (status == MediaIoWorkerAttemptStatus.finished &&
           expectedLength != null &&
-          actualLength < expectedLength) {
+          actualLength != expectedLength) {
         status = MediaIoWorkerAttemptStatus.failed;
         errorMessage = '下载提前结束：$actualLength/$expectedLength bytes';
       }
@@ -951,6 +1036,7 @@ class _WorkerDownloadTask {
         if (await part.exists()) actualLength = await part.length();
       } catch (_) {}
     } finally {
+      client.close();
       sharedState.producerActive = false;
       _progressTimer?.cancel();
       _progressTimer = null;
@@ -989,6 +1075,7 @@ class _WorkerDownloadTask {
       'downloadedBytes': _downloadedBytes,
       'persistedBytes': _persistedBytes,
       'available': _available,
+      'etag': sharedState.etag,
     });
   }
 
@@ -1013,6 +1100,7 @@ class _WorkerDownloadTask {
 }
 
 class _WorkerDownloadState {
+  String? etag;
   int? totalLength;
   int persistedBytes = 0;
   bool producerActive = false;

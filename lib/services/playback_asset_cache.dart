@@ -9,6 +9,7 @@ import '../data/catalog/catalog_endpoint_selector.dart';
 import '../domain/media_asset.dart';
 import '../domain/external_song_source.dart';
 import '../domain/song.dart';
+import 'media_range.dart';
 import 'media_stream_pump.dart';
 import 'playback_media_io_worker.dart';
 import 'windows_native_media_io.dart';
@@ -43,6 +44,7 @@ class PlaybackAssetCache extends ChangeNotifier {
     if (httpClient == null && mediaHttpClient == null) {
       _mediaIoWorker = PlaybackMediaIoWorker(
         onServerMetrics: _ioMetrics.addWorkerServerMetrics,
+        reserveProxy: _reserveProxy,
       );
       if (Platform.isWindows && enableNativeMediaIo) {
         _nativeMediaIo = WindowsNativeMediaIo(debugLogging: debugMediaIo);
@@ -113,7 +115,7 @@ class PlaybackAssetCache extends ChangeNotifier {
   final Map<String, _DownloadState> _downloadStates = {};
   final Map<String, int> _songPriorities = {};
   final _AsyncPreemptivePermitPool _downloadConnectionPool =
-      _AsyncPreemptivePermitPool(15);
+      _AsyncPreemptivePermitPool(4);
   final _PlaybackAssetIoMetrics _ioMetrics = _PlaybackAssetIoMetrics();
   PlaybackMediaIoWorker? _mediaIoWorker;
   WindowsNativeMediaIo? _nativeMediaIo;
@@ -144,7 +146,8 @@ class PlaybackAssetCache extends ChangeNotifier {
     try {
       final length = File(path).lengthSync();
       final expected = cachedLengthHint(asset);
-      if (length <= 0 || (expected != null && length < expected) ||
+      if (length <= 0 ||
+          (expected != null && length < expected) ||
           (minimumLength != null && length < minimumLength)) {
         return null;
       }
@@ -338,8 +341,7 @@ class PlaybackAssetCache extends ChangeNotifier {
 
   /// 设置歌曲下载优先级：0=当前播放，1=standby，数值越大越靠后。
   ///
-  /// 只要 15 连接池尚未占满，不同歌曲及其全部资源都会同时请求、持续拉取
-  /// 并写盘。池满后优先级才参与排队；提权会抢占最新、最低优先级连接，
+  /// 当前首和下一首共用四路预算。阻塞播放的回源优先，封面最后。
   /// 被抢占资源保留 `.part` 并稍后 Range 续传。
   void setSongPriority(String songId, int priority) {
     final normalized = priority < 0 ? 0 : priority;
@@ -458,7 +460,8 @@ class PlaybackAssetCache extends ChangeNotifier {
       final path = _localPathFor(asset);
       final state = _downloadStates[path];
       if (state == null || state.failed || state.complete) continue;
-      if (!_activeAssets.containsKey(path) && !(preparing && !state.available)) {
+      if (!_activeAssets.containsKey(path) &&
+          !(preparing && !state.available)) {
         continue;
       }
       pending = true;
@@ -470,7 +473,8 @@ class PlaybackAssetCache extends ChangeNotifier {
         waitingForBytes = true;
       }
       final sample = state._lastSampleAt;
-      if (sample != null && now.difference(sample) < const Duration(seconds: 1)) {
+      if (sample != null &&
+          now.difference(sample) < const Duration(seconds: 1)) {
         rate += state.bytesPerSecond;
       }
     }
@@ -619,7 +623,8 @@ class PlaybackAssetCache extends ChangeNotifier {
     }
 
     final localPath = _localPathFor(asset);
-    final key = '${asset.id}|${asset.type.name}|${asset.version}|$url';
+    // Signed URLs may change while the same cache file is already open.
+    final key = localPath;
     final active = _downloads[key];
     if (active != null) {
       await active;
@@ -648,6 +653,30 @@ class PlaybackAssetCache extends ChangeNotifier {
     await future;
   }
 
+  Future<VoidCallback?> _reserveProxy(Future<void> disconnected) async {
+    final lease = await _downloadConnectionPool.acquire(
+      priority: () => 0,
+      cancel: disconnected,
+    );
+    if (lease.preemptRequested) {
+      lease.release();
+      return null;
+    }
+    _ioMetrics.connectionOpened();
+    return () {
+      _ioMetrics.connectionClosed();
+      lease.release();
+    };
+  }
+
+  int _basePriority(String songId, MediaAsset asset) {
+    if (_isOptionalAsset(asset)) return 10;
+    final rank = _songPriorities[songId] ?? 2;
+    if (rank == 0) return asset.type == MediaAssetType.video ? 0 : 1;
+    if (rank == 1) return 2;
+    return 4 + rank;
+  }
+
   Future<void> _ensureOneDownload({
     required String songId,
     required String url,
@@ -662,8 +691,12 @@ class PlaybackAssetCache extends ChangeNotifier {
     while (!_disposed) {
       var retryAfterFailure = false;
       final connectionLease = await _downloadConnectionPool.acquire(
-        priority: () => _songPriorities[songId] ?? 2,
+        priority: () => _basePriority(songId, asset),
       );
+      if (connectionLease.preemptRequested) {
+        connectionLease.release();
+        continue;
+      }
       _ioMetrics.connectionOpened();
       try {
         if (_disposed) return;
@@ -826,7 +859,10 @@ class PlaybackAssetCache extends ChangeNotifier {
       var existingBytes = await partFile.exists() ? await partFile.length() : 0;
       final request = http.Request('GET', Uri.parse(url));
       request.headers.addAll(asset.headers);
+      request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       if (existingBytes > 0) {
+        if (state.etag != null)
+          request.headers[HttpHeaders.ifRangeHeader] = state.etag!;
         request.headers[HttpHeaders.rangeHeader] = 'bytes=$existingBytes-';
       }
 
@@ -837,7 +873,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       }
       if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
         await response.stream.drain<void>();
-        if (existingBytes > 0) {
+        if (confirmedMediaEnd(response, existingBytes, state.etag)) {
           state.complete = true;
           state.totalLength = existingBytes;
           state.downloadedBytes = state.totalLength ?? 0;
@@ -850,7 +886,7 @@ class PlaybackAssetCache extends ChangeNotifier {
         state.lastError = PlaybackAssetDownloadException(
           assetType: asset.type,
           statusCode: response.statusCode,
-          message: '服务器拒绝了空文件续传请求',
+          message: '无法确认续传文件完整性',
         );
         return _DownloadAttemptResult.failed;
       }
@@ -865,8 +901,16 @@ class PlaybackAssetCache extends ChangeNotifier {
         return _DownloadAttemptResult.failed;
       }
 
+      final tag = strongMediaTag(response.headers[HttpHeaders.etagHeader]);
+      if (!mediaIdentityEncoding(response) ||
+          (response.statusCode == HttpStatus.partialContent &&
+              mediaRangeLength(response, existingBytes) == null) ||
+          (existingBytes > 0 && state.etag != null && tag != state.etag)) {
+        await response.stream.listen((_) {}).cancel();
+        throw const FormatException('续传范围或资源版本不匹配');
+      }
+      state.etag = tag;
       state.lastError = null;
-
       final append =
           response.statusCode == HttpStatus.partialContent && existingBytes > 0;
       if (!append) {
@@ -926,7 +970,7 @@ class PlaybackAssetCache extends ChangeNotifier {
 
       final expectedLength = _expectedLength(response, existingBytes);
       final actualLength = await partFile.length();
-      if (expectedLength == null || actualLength >= expectedLength) {
+      if (expectedLength == null || actualLength == expectedLength) {
         // Completion is defined by bytes on disk, not by whether Windows lets
         // us rename a file that MF is currently reading. Mark it complete
         // first so the queue cannot get stuck at 100% or download it twice.
@@ -971,6 +1015,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       url: url,
       localPath: localPath,
       headers: asset.headers,
+      previousTag: state.etag,
       readyBytes: _videoReadyBytes,
       isVideo: asset.type == MediaAssetType.video,
       onProgress: (progress) {
@@ -1118,7 +1163,8 @@ class PlaybackAssetCache extends ChangeNotifier {
     state.totalLength = progress.totalLength;
     state.downloadedBytes = progress.downloadedBytes;
     state.persistedBytes = progress.persistedBytes;
-    state.markSample(progress.persistedBytes);
+    if (progress.etag != null) state.etag = progress.etag;
+    state.markSample(progress.downloadedBytes);
     if (progress.available) state.markAvailable();
     _notifyProgressListeners();
   }
@@ -1281,7 +1327,8 @@ class PlaybackAssetCache extends ChangeNotifier {
         return;
       }
 
-      if (await _shouldProxyRemote(asset, range.start)) {
+      if (request.method == 'GET' &&
+          await _shouldProxyRemote(asset, range.start)) {
         await _proxyRemoteRange(
           request: request,
           asset: asset,
@@ -1406,6 +1453,9 @@ class PlaybackAssetCache extends ChangeNotifier {
       return;
     }
 
+    final release = await _reserveProxy(
+        request.response.done.then<void>((_) {}, onError: (_) {}));
+    if (release == null) return;
     final remoteRequest = http.Request('GET', Uri.parse(url));
     remoteRequest.headers.addAll(asset.headers);
     if (rangeHeader != null) {
@@ -1444,6 +1494,8 @@ class PlaybackAssetCache extends ChangeNotifier {
       try {
         await request.response.close();
       } catch (_) {}
+    } finally {
+      release();
     }
   }
 
@@ -1657,7 +1709,7 @@ class PlaybackAssetCache extends ChangeNotifier {
         MediaAssetType.cover => '封面',
       };
 
-  /// 进度通知合并窗口。下载池最多允许 15 条响应流同时写盘，逐块直发会以
+  /// 进度通知合并窗口。下载池最多允许 4 条响应流同时写盘，逐块直发会以
   /// 数百赫兹的节奏重建监听 UI（点歌列表对话框），并连带触发同步文件查询。
   static const _progressNotifyInterval = Duration(milliseconds: 120);
   DateTime? _lastProgressNotifyAt;
@@ -1871,6 +1923,7 @@ class _PlaybackAssetIoMetrics {
 }
 
 class _DownloadState {
+  String? etag;
   int? totalLength;
   int downloadedBytes = 0;
   int persistedBytes = 0;
@@ -1939,7 +1992,7 @@ class _DownloadState {
 
 enum _DownloadAttemptResult { finished, preempted, failed }
 
-/// 全资源并发池。正常最多允许 15 条响应流同时拉取并写盘。
+/// 全资源并发池。正常最多允许 4 条响应流同时拉取并写盘。
 ///
 /// 如果池已满而更高优先级任务正在等待，最新、最低优先级的活动连接会收到
 /// 抢占信号。下载循环随即取消响应流并保留 `.part`，重新排队后通过 Range
@@ -1955,6 +2008,7 @@ class _AsyncPreemptivePermitPool {
 
   Future<_PreemptiblePermitLease> acquire({
     required int Function() priority,
+    Future<void>? cancel,
   }) {
     if (_disposed) {
       return Future.value(_PreemptiblePermitLease.cancelled(priority));
@@ -1964,6 +2018,11 @@ class _AsyncPreemptivePermitPool {
       sequence: _sequence++,
     );
     _waiters.add(request);
+    cancel?.then((_) {
+      if (_waiters.remove(request)) {
+        request.completer.complete(_PreemptiblePermitLease.cancelled(priority));
+      }
+    });
     _schedule();
     return request.completer.future;
   }

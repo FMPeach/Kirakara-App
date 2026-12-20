@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -191,6 +192,33 @@ int64_t ExpectedLengthFromResponse(
   return static_cast<int64_t>(existing_bytes) + content_length;
 }
 
+std::string StrongTag(HINTERNET request) {
+  auto tag = QueryStringHeader(request, WINHTTP_QUERY_ETAG);
+  if (tag.size() < 2 || tag.front() != L'"' || tag.back() != L'"') return {};
+  for (size_t i = 1; i + 1 < tag.size(); ++i) {
+    if (tag[i] < 33 || tag[i] > 126 || tag[i] == L'"') return {};
+  }
+  std::string ascii;
+  for (wchar_t ch : tag) ascii.push_back(static_cast<char>(ch));
+  return ascii;
+}
+
+bool IdentityEncoding(HINTERNET request) {
+  const auto coding = QueryStringHeader(request, WINHTTP_QUERY_CONTENT_ENCODING);
+  return coding.empty() || _wcsicmp(coding.c_str(), L"identity") == 0;
+}
+
+bool MatchesRange(HINTERNET request, uint64_t start, uint64_t end,
+                  uint64_t total) {
+  if (end <= start || end > total) return false;
+  const auto expected = L"bytes " + std::to_wstring(start) + L"-" +
+      std::to_wstring(end - 1) + L"/" + std::to_wstring(total);
+  const auto actual = QueryStringHeader(request, WINHTTP_QUERY_CONTENT_RANGE);
+  const auto length = QueryStringHeader(request, WINHTTP_QUERY_CONTENT_LENGTH);
+  return _wcsicmp(actual.c_str(), expected.c_str()) == 0 &&
+      (length.empty() || ParseUnsigned(length) == static_cast<int64_t>(end - start));
+}
+
 struct ParsedUrl {
   std::wstring host;
   std::wstring path;
@@ -258,6 +286,7 @@ struct DownloadSnapshot {
   uint64_t write_calls = 0;
   bool response_received = false;
   DWORD win32_error = ERROR_SUCCESS;
+  std::string etag;
   std::string failure_stage;
   std::string error;
 };
@@ -268,13 +297,14 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       HINTERNET session, int64_t id, std::wstring url,
       std::wstring local_path,
       std::unordered_map<std::string, std::string> headers,
-      uint64_t initial_flush_bytes)
+      uint64_t initial_flush_bytes, std::string previous_tag)
       : session_(session),
         id_(id),
         url_(std::move(url)),
         local_path_(std::move(local_path)),
         headers_(std::move(headers)),
-        initial_flush_bytes_(initial_flush_bytes) {}
+        initial_flush_bytes_(initial_flush_bytes),
+        previous_tag_(std::move(previous_tag)) {}
 
   ~NativeDownload() { Join(); }
 
@@ -302,9 +332,15 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
     }
   }
 
-  DownloadSnapshot Snapshot() const {
+  DownloadSnapshot Snapshot() {
     std::lock_guard<std::mutex> lock(state_mutex_);
-    return state_;
+    auto copy = state_;
+    // Don't free a permit (or join on the platform thread) before cleanup.
+    if (copy.status != DownloadStatus::kRunning &&
+        WaitForSingleObject(thread_.native_handle(), 0) != WAIT_OBJECT_0) {
+      copy.status = DownloadStatus::kStarting;
+    }
+    return copy;
   }
 
  private:
@@ -415,7 +451,14 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
           request, line.c_str(), static_cast<DWORD>(-1),
           WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
     }
+    WinHttpAddRequestHeaders(request, L"Accept-Encoding: identity", static_cast<DWORD>(-1),
+        WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
     if (existing_bytes > 0) {
+      if (!previous_tag_.empty()) {
+        const auto validator = L"If-Range: " + Utf8ToWide(previous_tag_);
+        WinHttpAddRequestHeaders(request, validator.c_str(), static_cast<DWORD>(-1),
+            WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+      }
       const std::wstring range =
           L"Range: bytes=" + std::to_wstring(existing_bytes) + L"-";
       WinHttpAddRequestHeaders(
@@ -457,7 +500,11 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       state_.status_code = static_cast<int>(status_code);
     }
     constexpr DWORD kHttpStatusRangeNotSatisfiable = 416;
-    if (status_code == kHttpStatusRangeNotSatisfiable && existing_bytes > 0) {
+    const auto etag = StrongTag(request);
+    if (status_code == kHttpStatusRangeNotSatisfiable && existing_bytes > 0 &&
+        !etag.empty() && etag == previous_tag_ &&
+        QueryStringHeader(request, WINHTTP_QUERY_CONTENT_RANGE) ==
+            L"bytes */" + std::to_wstring(existing_bytes)) {
       std::lock_guard<std::mutex> lock(state_mutex_);
       state_.status = DownloadStatus::kFinished;
       state_.status_code = static_cast<int>(status_code);
@@ -472,6 +519,16 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
         status_code != HTTP_STATUS_PARTIAL_CONTENT) {
       Fail("Server returned HTTP " + std::to_string(status_code),
            "http_status");
+      CloseRequest(request);
+      WinHttpCloseHandle(connection);
+      return;
+    }
+    const auto range_total = ExpectedLengthFromResponse(request, existing_bytes);
+    if (!IdentityEncoding(request) ||
+        (existing_bytes && !previous_tag_.empty() && previous_tag_ != etag) ||
+        (status_code == HTTP_STATUS_PARTIAL_CONTENT &&
+         (range_total <= 0 || !MatchesRange(request, existing_bytes, range_total, range_total)))) {
+      Fail("Unexpected media representation or byte range", "response_range");
       CloseRequest(request);
       WinHttpCloseHandle(connection);
       return;
@@ -509,6 +566,7 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       std::lock_guard<std::mutex> lock(state_mutex_);
       state_.status = DownloadStatus::kRunning;
       state_.status_code = static_cast<int>(status_code);
+      state_.etag = etag;
       state_.total_length = expected_length;
       state_.downloaded_bytes = existing_bytes;
       state_.persisted_bytes = existing_bytes;
@@ -626,7 +684,7 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       return;
     }
     if (expected_length >= 0 &&
-        actual_length < static_cast<uint64_t>(expected_length)) {
+        actual_length != static_cast<uint64_t>(expected_length)) {
       Fail("Download ended early: " + std::to_string(actual_length) + "/" +
                std::to_string(expected_length) + " bytes",
            "body_length");
@@ -647,6 +705,7 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
   std::wstring local_path_;
   std::unordered_map<std::string, std::string> headers_;
   uint64_t initial_flush_bytes_ = 1024 * 1024;
+  const std::string previous_tag_;
   std::atomic<bool> cancelled_{false};
   mutable std::mutex state_mutex_;
   DownloadSnapshot state_;
@@ -673,7 +732,7 @@ class MediaIoRuntime {
   bool Start(
       int64_t id, const std::string& url, const std::string& local_path,
       std::unordered_map<std::string, std::string> headers,
-      uint64_t initial_flush_bytes) {
+      uint64_t initial_flush_bytes, const std::string& previous_tag) {
     if (session_ == nullptr || id <= 0) {
       return false;
     }
@@ -684,10 +743,10 @@ class MediaIoRuntime {
     }
     auto task = std::make_shared<NativeDownload>(
         session_, id, wide_url, wide_path, std::move(headers),
-        initial_flush_bytes);
+        initial_flush_bytes, previous_tag);
     {
       std::lock_guard<std::mutex> lock(tasks_mutex_);
-      if (tasks_.find(id) != tasks_.end()) {
+      if (tasks_.size() >= 4 || tasks_.find(id) != tasks_.end()) {
         return false;
       }
       tasks_.emplace(id, task);
@@ -721,6 +780,9 @@ class MediaIoRuntime {
       encoded.emplace(
           EncodableValue("status"),
           EncodableValue(std::string(DownloadStatusName(state.status))));
+      if (!state.etag.empty()) {
+        encoded.emplace(EncodableValue("etag"), EncodableValue(state.etag));
+      }
       if (state.total_length >= 0) {
         encoded.emplace(
             EncodableValue("totalLength"),
@@ -851,7 +913,8 @@ void HandleMethodCall(
         StringMapValue(arguments, "headers"),
         initial_flush_bytes > 0
             ? static_cast<uint64_t>(initial_flush_bytes)
-            : static_cast<uint64_t>(1024 * 1024));
+            : static_cast<uint64_t>(1024 * 1024),
+        StringValue(arguments, "previousTag"));
     if (!started) {
       result->Error("start_failed", "Unable to start native download");
     } else {

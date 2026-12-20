@@ -1240,7 +1240,8 @@ void main() {
     }
   });
 
-  test('playback cache pulls fifteen mixed assets concurrently', () async {
+  test('fifteen mixed assets share four transfers and empty the queue',
+      () async {
     final client = _ConcurrentVideoHttpClient(count: 15);
     final cacheDir =
         await Directory.systemTemp.createTemp('kirakara_cache_test_');
@@ -1283,14 +1284,18 @@ void main() {
         ..prefetchPlaybackAssets(song);
     }
 
-    await Future.wait(client.started.map((c) => c.future))
-        .timeout(const Duration(seconds: 1));
-    expect(client.maxActive, 15);
-    expect(client.requestCount, everyElement(1));
+    for (var i = 0; i < 100 && client.active != 4; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(client.active, 4);
 
     for (final release in client.release) {
       release.complete();
     }
+    await Future.wait(client.started.map((c) => c.future))
+        .timeout(const Duration(seconds: 3));
+    expect(client.maxActive, 4);
+    expect(client.requestCount, everyElement(greaterThanOrEqualTo(1)));
     for (var i = 0; i < 40 && client.active > 0; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
@@ -1303,7 +1308,7 @@ void main() {
 
   test('promoted asset preempts and reconnects the latest lowest priority',
       () async {
-    final client = _ConcurrentVideoHttpClient(count: 16, resumableIndex: 14);
+    final client = _ConcurrentVideoHttpClient(count: 5, resumableIndex: 3);
     final cacheDir =
         await Directory.systemTemp.createTemp('kirakara_cache_test_');
     addTearDown(() {
@@ -1322,7 +1327,7 @@ void main() {
       title: 'Low Priority',
       category: 'Test',
       assets: List.generate(
-        15,
+        4,
         (index) => MediaAsset(
           id: 'low-priority-$index',
           type: MediaAssetType.video,
@@ -1338,12 +1343,12 @@ void main() {
         MediaAsset(
           id: 'promoted',
           type: MediaAssetType.video,
-          uri: Uri.parse('/media/video15.mp4'),
+          uri: Uri.parse('/media/video4.mp4'),
         ),
       ],
     );
     cache.setSongPriority(lowPriority.id, 3);
-    // 缓存查询是异步的。逐个确认入池，明确第 14 个连接确实是最新连接，
+    // 缓存查询是异步的。逐个确认入池，明确索引 3 的连接确实是最新连接，
     // 避免用文件 stat 的完成顺序来猜测抢占对象。
     for (var i = 0; i < lowPriority.assets.length; i++) {
       cache.prefetchPlaybackAssets(Song(
@@ -1363,24 +1368,24 @@ void main() {
     cache
       ..setSongPriority(promoted.id, 0)
       ..prefetchPlaybackAssets(promoted);
-    await client.started[15].future.timeout(const Duration(seconds: 1));
+    await client.started[4].future.timeout(const Duration(seconds: 1));
 
-    client.release[15].complete();
-    for (var i = 0; i < 40 && client.requestCount[14] < 2; i++) {
+    client.release[4].complete();
+    for (var i = 0; i < 40 && client.requestCount[3] < 2; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
     expect(
-      client.requestCount[14],
+      client.requestCount[3],
       2,
       reason:
           'requests=${client.requestCount}, diagnostics=${cache.ioDiagnostics}',
     );
-    expect(client.requestRanges[14], [null, 'bytes=2-']);
-    expect(client.requestCount.take(14), everyElement(1));
+    expect(client.requestRanges[3], [null, 'bytes=2-']);
+    expect(client.requestCount.take(3), everyElement(1));
     expect(cache.ioDiagnostics.preemptions, 1);
-    expect(cache.ioDiagnostics.preemptionHandlers, 17);
+    expect(cache.ioDiagnostics.preemptionHandlers, 6);
 
-    for (var i = 0; i < 15; i++) {
+    for (var i = 0; i < 4; i++) {
       client.release[i].complete();
     }
     for (var i = 0; i < 40 && client.active > 0; i++) {
@@ -1642,8 +1647,9 @@ void main() {
     var slotNotifications = 0;
     slots.addListener(() => slotNotifications++);
     releaseVideo.complete();
-    for (var i = 0; i < 100 &&
-        !cache.isSongFullyCached(queue.items.first.song); i++) {
+    for (var i = 0;
+        i < 100 && !cache.isSongFullyCached(queue.items.first.song);
+        i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect(cache.isSongFullyCached(queue.items.first.song), isTrue);
@@ -1664,7 +1670,8 @@ void main() {
     expect(slotNotifications, 0);
   });
 
-  test('cached standby still swaps synchronously and next preparation skips cooldown',
+  test(
+      'cached standby still swaps synchronously and next preparation skips cooldown',
       () async {
     final client = _FakeAssetHttpClient();
     final cacheDir =
@@ -1717,7 +1724,8 @@ void main() {
     expect(client.fullVideoRequests, 2);
   });
 
-  test('terminal queued download failure stays retryable and does not block standby',
+  test(
+      'terminal queued download failure stays retryable and does not block standby',
       () async {
     final client = _FakeAssetHttpClient();
     final cacheDir =
