@@ -5,7 +5,13 @@ import 'package:http/http.dart' as http;
 import 'package:kirakara_app/services/media_range.dart';
 import 'package:kirakara_app/services/playback_media_io_worker.dart';
 
+import 'support/video_range_scenario.dart';
+
 void main() {
+  for (final scenario in RangeCase.values) {
+    test('worker Range: ${scenario.name}', () => checkVideoRanges(scenario));
+  }
+
   test(
       'resume needs the exact suffix, identity encoding and a strong validator for 416',
       () {

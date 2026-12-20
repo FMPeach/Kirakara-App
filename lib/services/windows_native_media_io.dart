@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'playback_media_io_worker.dart';
+import 'video_range_batch.dart';
 
 class WindowsNativeMediaIo {
   WindowsNativeMediaIo({
@@ -68,7 +69,7 @@ class WindowsNativeMediaIo {
       return null;
     }
     final completer = Completer<MediaIoWorkerAttemptResult>();
-    _downloads[id] = _NativeDownload(
+    final pending = _downloads[id] = _NativeDownload(
       id: id,
       completer: completer,
       readyBytes: readyBytes,
@@ -78,6 +79,31 @@ class WindowsNativeMediaIo {
     _ensurePolling();
     return WindowsNativeMediaIoDownload._(
       result: completer.future,
+      accelerate: (lanes, probe) async {
+        if (_downloads[id] != pending || pending.wave != null) return 0;
+        final wave = pending.wave = Completer<int>();
+        final serial = ++pending.serial;
+        try {
+          final accepted = await _channel.invokeMethod<bool>('boost', {
+            'id': id,
+            'serial': serial,
+            'lanes': lanes,
+            'probe': probe ? 1 : 0,
+          });
+          if (accepted != true) pending.retire(0);
+        } on PlatformException {
+          pending.retire(0);
+        } on MissingPluginException {
+          pending.retire(0);
+        }
+        return wave.future;
+      },
+      revoke: () {
+        if (pending.wave != null) {
+          unawaited(_channel.invokeMethod<void>(
+              'revoke', {'id': id}).catchError((Object _) => _cancel(id)));
+        }
+      },
       cancel: () => _cancel(id),
     );
   }
@@ -111,6 +137,9 @@ class WindowsNativeMediaIo {
                 ? totalLength
                 : pending.readyBytes)
             : 1;
+        if (pending.wave != null && raw['waveDone'] == pending.serial) {
+          pending.retire(raw['waveBytes'] as int? ?? 0);
+        }
         pending.onProgress(
           MediaIoWorkerProgress(
             totalLength: totalLength,
@@ -118,6 +147,8 @@ class WindowsNativeMediaIo {
             persistedBytes: persistedBytes,
             available: persistedBytes >= threshold,
             etag: raw['etag'] as String?,
+            primaryBytes: raw['primary'] as int?,
+            sampleBytes: raw['sample'] as int?,
           ),
         );
         final status = raw['status'];
@@ -126,6 +157,7 @@ class WindowsNativeMediaIo {
             status != 'failed') {
           continue;
         }
+        pending.retire(0);
         _downloads.remove(id);
         final statusCode = raw['statusCode'] as int?;
         pending.completer.complete(
@@ -189,6 +221,7 @@ class WindowsNativeMediaIo {
     _pollTimer?.cancel();
     _pollTimer = null;
     for (final download in pending) {
+      download.retire(0);
       if (!download.completer.isCompleted) {
         download.completer.completeError(
           PlatformException(
@@ -206,17 +239,30 @@ class WindowsNativeMediaIo {
     _pollTimer?.cancel();
     _pollTimer = null;
     for (final id in _downloads.keys.toList(growable: false)) {
+      _downloads[id]?.retire(0);
       unawaited(_channel.invokeMethod<void>('cancel', {'id': id}));
     }
     _downloads.clear();
   }
 }
 
-class WindowsNativeMediaIoDownload {
+class WindowsNativeMediaIoDownload implements VideoRangeTransfer {
   WindowsNativeMediaIoDownload._({
     required this.result,
     required void Function() cancel,
-  }) : _cancel = cancel;
+    required Future<int> Function(int, bool) accelerate,
+    required void Function() revoke,
+  })  : _cancel = cancel,
+        _accelerate = accelerate,
+        _revoke = revoke;
+
+  final Future<int> Function(int, bool) _accelerate;
+  final void Function() _revoke;
+  @override
+  void revoke() => _revoke();
+  @override
+  Future<int> accelerate(int lanes, {required bool probe}) =>
+      _accelerate(lanes, probe);
 
   final Future<MediaIoWorkerAttemptResult> result;
   final void Function() _cancel;
@@ -225,13 +271,20 @@ class WindowsNativeMediaIoDownload {
 }
 
 class _NativeDownload {
-  const _NativeDownload({
+  _NativeDownload({
     required this.id,
     required this.completer,
     required this.readyBytes,
     required this.isVideo,
     required this.onProgress,
   });
+
+  int serial = 0;
+  Completer<int>? wave;
+  void retire(int used) {
+    wave?.complete(used);
+    wave = null;
+  }
 
   final int id;
   final Completer<MediaIoWorkerAttemptResult> completer;

@@ -280,6 +280,10 @@ struct DownloadSnapshot {
   uint64_t downloaded_bytes = 0;
   uint64_t persisted_bytes = 0;
   uint64_t received_bytes = 0;
+  uint64_t primary_bytes = 0;
+  uint64_t sample_bytes = 0;
+  int64_t wave_done = 0;
+  int64_t wave_bytes = 0;
   uint64_t peak_buffered_bytes = 0;
   int status_code = 0;
   uint64_t read_calls = 0;
@@ -332,9 +336,58 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
     }
   }
 
+  // A caller lends at most three permits in addition to the existing GET.
+  // Range children only own memory. This object remains the sole file writer.
+  bool Boost(int64_t serial, int64_t lanes, bool probe) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (state_.status != DownloadStatus::kRunning || state_.etag.empty() ||
+        state_.total_length <= 0 || wave_ || serial <= state_.wave_done ||
+        cancelled_ || lanes < 1 || lanes > 3 || (probe && lanes != 1)) return false;
+    const uint64_t total = static_cast<uint64_t>(state_.total_length);
+    const uint64_t first = state_.downloaded_bytes + (probe ? 2 : 3) * kMiB;
+    if (first >= total) return false;
+    const uint64_t length = (probe ? 1 : 2) * kMiB;
+    wave_ = std::make_unique<Wave>();
+    wave_->serial = serial;
+    try {
+      for (int64_t i = 0; i < lanes; ++i) {
+        const auto start = first + length * i;
+        if (start >= total) break;
+        auto lane = std::make_shared<NativeDownload>(
+            session_, id_, url_, L"", headers_, 0, state_.etag);
+        lane->range_ = std::make_unique<Block>();
+        lane->range_->start = start;
+        lane->range_->end = (std::min)(start + length, total);
+        lane->range_->total = total;
+        wave_->lanes.push_back(lane);
+        lane->Start();
+      }
+    } catch (...) {
+      wave_->Cancel();
+    }
+    return true;
+  }
+
+  void Revoke() {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (wave_) wave_->Cancel();
+  }
+
   DownloadSnapshot Snapshot() {
     std::lock_guard<std::mutex> lock(state_mutex_);
+    if (wave_ && wave_->Stopped()) {
+      // The primary might be blocked on the server. Retire cancelled helpers
+      // independently so that urgent requests can reclaim their permits.
+      CompleteWave(*wave_, 0);
+      wave_.reset();
+    }
     auto copy = state_;
+    copy.sample_bytes = copy.downloaded_bytes;
+    if (wave_) {
+      for (auto& lane : wave_->lanes) {
+        copy.sample_bytes += lane->range_->received.load();
+      }
+    }
     // Don't free a permit (or join on the platform thread) before cleanup.
     if (copy.status != DownloadStatus::kRunning &&
         WaitForSingleObject(thread_.native_handle(), 0) != WAIT_OBJECT_0) {
@@ -344,6 +397,67 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
   }
 
  private:
+  static constexpr uint64_t kMiB = 1024 * 1024;
+  struct Block {
+    uint64_t start{}, end{}, total{};
+    std::atomic<uint64_t> received{};
+    std::atomic<bool> valid{};
+    std::vector<uint8_t> data;
+  };
+
+  struct Wave {
+    int64_t serial{};
+    std::vector<std::shared_ptr<NativeDownload>> lanes;
+    bool revoked{};
+    void Cancel() {
+      revoked = true;
+      for (const auto& lane : lanes) lane->Cancel();
+    }
+    bool Stopped() {
+      for (const auto& lane : lanes) {
+        if (lane->thread_.joinable() &&
+            WaitForSingleObject(lane->thread_.native_handle(), 0) != WAIT_OBJECT_0)
+          return false;
+      }
+      return revoked || lanes.empty() || !lanes.front()->range_->valid.load();
+    }
+    void Join() {
+      for (const auto& lane : lanes) lane->Join();
+    }
+  };
+
+  void CompleteWave(const Wave& wave, uint64_t used) {
+    state_.wave_done = wave.serial;
+    state_.wave_bytes = static_cast<int64_t>(used);
+    uint64_t held = 0;
+    for (const auto& lane : wave.lanes) {
+      state_.received_bytes += lane->range_->received.load();
+      held += lane->range_->data.size();
+    }
+    state_.peak_buffered_bytes = (std::max)(state_.peak_buffered_bytes, held);
+  }
+
+  void ReadBlock(HINTERNET request, DWORD status, const std::string& etag) {
+    auto& block = *range_;
+    if (status != HTTP_STATUS_PARTIAL_CONTENT || etag != previous_tag_ ||
+        !IdentityEncoding(request) ||
+        !MatchesRange(request, block.start, block.end, block.total)) return;
+    const auto length = static_cast<size_t>(block.end - block.start);
+    block.data.resize(length);
+    size_t offset = 0;
+    while (offset < length && !cancelled_) {
+      DWORD n = 0;
+      if (!WinHttpReadData(request, block.data.data() + offset,
+              static_cast<DWORD>(length - offset), &n) || !n) return;
+      offset += n;
+      block.received.store(offset);
+    }
+    BYTE extra{};
+    DWORD n = 0;
+    if (!cancelled_ && WinHttpReadData(request, &extra, 1, &n) && !n)
+      block.valid.store(true);
+  }
+
   void Fail(
       const std::string& message, const char* failure_stage,
       DWORD win32_error = ERROR_SUCCESS) {
@@ -376,6 +490,25 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
   }
 
   void Run() {
+    do {
+      resume_ = false;
+      RunOnce();
+    } while (resume_ && !cancelled_);
+    std::unique_ptr<Wave> pending;
+    {
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      if (cancelled_) state_.status = DownloadStatus::kPreempted;
+      pending = std::move(wave_);
+    }
+    if (pending) {
+      pending->Cancel();
+      pending->Join();
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      CompleteWave(*pending, 0);
+    }
+  }
+
+  void RunOnce() {
     // Media transfer work must yield to Flutter presentation, Show and Cast.
     // This changes only this native worker thread's CPU scheduling priority;
     // it does not cap network throughput or alter the process/GPU policy.
@@ -386,12 +519,12 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       state_.status = DownloadStatus::kStarting;
     }
     const std::wstring part_path = local_path_ + L".part";
-    if (!EnsureParentDirectory(part_path)) {
+    if (!range_ && !EnsureParentDirectory(part_path)) {
       Fail("Unable to create the cache directory", "cache_directory");
       return;
     }
-    uint64_t existing_bytes = 0;
-    if (!FileLength(part_path, &existing_bytes)) {
+    uint64_t existing_bytes = range_ ? range_->start : 0;
+    if (!range_ && !FileLength(part_path, &existing_bytes)) {
       Fail("Unable to inspect the partial file", "cache_inspect");
       return;
     }
@@ -460,7 +593,8 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
             WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
       }
       const std::wstring range =
-          L"Range: bytes=" + std::to_wstring(existing_bytes) + L"-";
+          L"Range: bytes=" + std::to_wstring(existing_bytes) + L"-" +
+          (range_ ? std::to_wstring(range_->end - 1) : L"");
       WinHttpAddRequestHeaders(
           request, range.c_str(), static_cast<DWORD>(-1),
           WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
@@ -501,6 +635,12 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
     }
     constexpr DWORD kHttpStatusRangeNotSatisfiable = 416;
     const auto etag = StrongTag(request);
+    if (range_) {
+      ReadBlock(request, status_code, etag);
+      CloseRequest(request);
+      WinHttpCloseHandle(connection);
+      return;
+    }
     if (status_code == kHttpStatusRangeNotSatisfiable && existing_bytes > 0 &&
         !etag.empty() && etag == previous_tag_ &&
         QueryStringHeader(request, WINHTTP_QUERY_CONTENT_RANGE) ==
@@ -524,7 +664,9 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       return;
     }
     const auto range_total = ExpectedLengthFromResponse(request, existing_bytes);
-    if (!IdentityEncoding(request) ||
+    if ((continuation_total_ > 0 &&
+         (status_code != HTTP_STATUS_PARTIAL_CONTENT || range_total != continuation_total_)) ||
+        !IdentityEncoding(request) ||
         (existing_bytes && !previous_tag_.empty() && previous_tag_ != etag) ||
         (status_code == HTTP_STATUS_PARTIAL_CONTENT &&
          (range_total <= 0 || !MatchesRange(request, existing_bytes, range_total, range_total)))) {
@@ -643,14 +785,66 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       if (buffered_bytes == 0) {
         buffered_since = std::chrono::steady_clock::now();
       }
-      buffered_bytes += bytes_read;
+      std::unique_ptr<Wave> decision;
+      size_t ready = 0;
       {
         std::lock_guard<std::mutex> lock(state_mutex_);
-        state_.downloaded_bytes += bytes_read;
+        size_t take = bytes_read;
+        if (wave_ && !wave_->lanes.empty()) {
+          const auto boundary = wave_->lanes.front()->range_->start;
+          if (state_.downloaded_bytes + bytes_read >= boundary) {
+            decision = std::move(wave_);
+            if (!decision->revoked) {
+              for (const auto& lane : decision->lanes) {
+                if (!lane->range_->valid.load()) break;
+                ++ready;
+              }
+            }
+            if (ready) {
+              // A single WinHttpReadData can span B. Only commit [offset,B).
+              take = static_cast<size_t>(boundary - state_.downloaded_bytes);
+              state_.status = DownloadStatus::kStarting;
+            }
+          }
+        }
+        buffered_bytes += take;
+        state_.downloaded_bytes += take;
+        state_.primary_bytes += bytes_read;
         state_.received_bytes += bytes_read;
         state_.read_calls++;
         if (buffered_bytes > state_.peak_buffered_bytes) {
           state_.peak_buffered_bytes = buffered_bytes;
+        }
+      }
+      if (decision) {
+        decision->Cancel();
+        decision->Join();
+        uint64_t used = 0;
+        if (ready) {
+          io_ok = persist_buffer();
+          for (size_t i = 0; io_ok && i < ready && !cancelled_; ++i) {
+            const auto& data = decision->lanes[i]->range_->data;
+            DWORD written = 0;
+            if (!WriteFile(file, data.data(), static_cast<DWORD>(data.size()),
+                           &written, nullptr) || written != data.size()) {
+              Fail("Failed to append verified video block", "file_write", GetLastError());
+              io_ok = false;
+              break;
+            }
+            used += written;
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            state_.downloaded_bytes += written;
+            state_.persisted_bytes += written;
+            ++state_.write_calls;
+          }
+        }
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        CompleteWave(*decision, used);
+        if (ready) {
+          previous_tag_ = etag;
+          continuation_total_ = expected_length;
+          resume_ = io_ok && state_.persisted_bytes < static_cast<uint64_t>(expected_length);
+          break;
         }
       }
       // Keep large sequential writes on fast links, but do not leave a small
@@ -675,7 +869,7 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
       SetStatus(DownloadStatus::kPreempted);
       return;
     }
-    if (!io_ok) {
+    if (!io_ok || resume_) {
       return;
     }
     uint64_t actual_length = 0;
@@ -705,7 +899,11 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
   std::wstring local_path_;
   std::unordered_map<std::string, std::string> headers_;
   uint64_t initial_flush_bytes_ = 1024 * 1024;
-  const std::string previous_tag_;
+  std::string previous_tag_;
+  std::unique_ptr<Block> range_;
+  std::unique_ptr<Wave> wave_;
+  bool resume_ = false;
+  int64_t continuation_total_ = -1;
   std::atomic<bool> cancelled_{false};
   mutable std::mutex state_mutex_;
   DownloadSnapshot state_;
@@ -755,6 +953,15 @@ class MediaIoRuntime {
     return true;
   }
 
+  bool Boost(int64_t id, int64_t serial, int64_t lanes, bool probe) {
+    const auto task = Find(id);
+    return task && task->Boost(serial, lanes, probe);
+  }
+  void Revoke(int64_t id) {
+    const auto task = Find(id);
+    if (task) task->Revoke();
+  }
+
   void Cancel(int64_t id) {
     const auto task = Find(id);
     if (task != nullptr) {
@@ -780,6 +987,10 @@ class MediaIoRuntime {
       encoded.emplace(
           EncodableValue("status"),
           EncodableValue(std::string(DownloadStatusName(state.status))));
+      encoded.emplace(EncodableValue("waveDone"), EncodableValue(state.wave_done));
+      encoded.emplace(EncodableValue("waveBytes"), EncodableValue(state.wave_bytes));
+      encoded.emplace(EncodableValue("primary"), EncodableValue(static_cast<int64_t>(state.primary_bytes)));
+      encoded.emplace(EncodableValue("sample"), EncodableValue(static_cast<int64_t>(state.sample_bytes)));
       if (!state.etag.empty()) {
         encoded.emplace(EncodableValue("etag"), EncodableValue(state.etag));
       }
@@ -920,6 +1131,17 @@ void HandleMethodCall(
     } else {
       result->Success(EncodableValue(true));
     }
+    return;
+  }
+  if (call.method_name() == "boost") {
+    result->Success(EncodableValue(g_media_io_runtime->Boost(
+        IntValue(arguments, "id"), IntValue(arguments, "serial"),
+        IntValue(arguments, "lanes"), IntValue(arguments, "probe") != 0)));
+    return;
+  }
+  if (call.method_name() == "revoke") {
+    g_media_io_runtime->Revoke(IntValue(arguments, "id"));
+    result->Success();
     return;
   }
   if (call.method_name() == "cancel") {

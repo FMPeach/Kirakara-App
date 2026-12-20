@@ -10,8 +10,14 @@ import 'package:kirakara_app/services/playback_media_io_worker.dart';
 import 'package:kirakara_app/services/windows_native_media_io.dart';
 import 'package:http/http.dart' as http;
 
+import '../test/support/video_range_scenario.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  for (final scenario in RangeCase.values) {
+    testWidgets('WinHTTP Range: ${scenario.name}',
+        (_) => checkVideoRanges(scenario, native: true));
+  }
 
   testWidgets('WinHTTP downloads while the worker serves a progressive range',
       (_) async {

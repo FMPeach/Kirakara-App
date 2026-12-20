@@ -8,6 +8,7 @@ import 'package:http/io_client.dart';
 
 import 'media_range.dart';
 import 'media_stream_pump.dart';
+import 'video_range_batch.dart';
 
 enum MediaIoWorkerAttemptStatus { finished, preempted, failed }
 
@@ -18,6 +19,8 @@ class MediaIoWorkerProgress {
     required this.persistedBytes,
     required this.available,
     this.etag,
+    this.primaryBytes,
+    this.sampleBytes,
   });
 
   final int? totalLength;
@@ -25,6 +28,8 @@ class MediaIoWorkerProgress {
   final int persistedBytes;
   final bool available;
   final String? etag;
+  final int? primaryBytes;
+  final int? sampleBytes;
 }
 
 class MediaIoWorkerAttemptResult {
@@ -77,11 +82,23 @@ class MediaIoWorkerServerMetrics {
   final int progressiveBytes;
 }
 
-class MediaIoWorkerDownload {
+class MediaIoWorkerDownload implements VideoRangeTransfer {
   MediaIoWorkerDownload._({
     required this.result,
+    required Future<int> Function(int, bool) accelerate,
+    required void Function() revoke,
     required void Function() cancel,
-  }) : _cancel = cancel;
+  })  : _cancel = cancel,
+        _accelerate = accelerate,
+        _revoke = revoke;
+
+  final Future<int> Function(int, bool) _accelerate;
+  final void Function() _revoke;
+  @override
+  void revoke() => _revoke();
+  @override
+  Future<int> accelerate(int lanes, {required bool probe}) =>
+      _accelerate(lanes, probe);
 
   final Future<MediaIoWorkerAttemptResult> result;
   final void Function() _cancel;
@@ -159,6 +176,12 @@ class PlaybackMediaIoWorker {
     });
     return MediaIoWorkerDownload._(
       result: completer.future,
+      accelerate: (lanes, probe) async => await _request('boost', payload: {
+        'id': id,
+        'lanes': lanes,
+        'probe': probe,
+      }) as int,
+      revoke: () => _commands?.send({'type': 'revoke', 'id': id}),
       cancel: () => _commands?.send({'type': 'cancel', 'id': id}),
     );
   }
@@ -208,7 +231,7 @@ class PlaybackMediaIoWorker {
     String type, {
     Map<String, Object?> payload = const {},
   }) async {
-    await _ensureStarted();
+    if (_commands == null) await _ensureStarted();
     if (_disposed) throw StateError('Media I/O worker is disposed');
     final id = _nextId++;
     final completer = Completer<dynamic>();
@@ -292,6 +315,8 @@ class PlaybackMediaIoWorker {
           persistedBytes: raw['persistedBytes']! as int,
           available: raw['available']! as bool,
           etag: raw['etag'] as String?,
+          primaryBytes: raw['primary'] as int?,
+          sampleBytes: raw['sample'] as int?,
         ),
       );
       return;
@@ -417,6 +442,14 @@ class _MediaIoWorkerRuntime {
     switch (raw['type']) {
       case 'proxyGrant':
         _proxyGrants.remove(raw['id'])?.complete(raw['granted'] == true);
+      case 'boost':
+        unawaited(_respond(raw, () async {
+          final task = downloads[raw['id']];
+          if (task == null) return 0;
+          return task.accelerate(raw['lanes'] as int, raw['probe'] == true);
+        }));
+      case 'revoke':
+        downloads[raw['id']]?.revoke();
       case 'download':
         _startDownload(raw);
       case 'cancel':
@@ -858,9 +891,10 @@ class _WorkerDownloadTask {
   final int id;
   final SendPort mainPort;
   // Cancellation closes just this transfer, including a pending send().
-  final client = IOClient(HttpClient()
+  IOClient _client() => IOClient(HttpClient()
     ..autoUncompress = false
     ..connectionTimeout = const Duration(seconds: 10));
+  late IOClient client = _client();
   final String url;
   final String localPath;
   final Map<String, String> headers;
@@ -883,10 +917,99 @@ class _WorkerDownloadTask {
   int _peakBufferedBytes = 0;
 
   Future<void> get done => _done.future;
+  VideoRangeBatch? _batch;
+  int _primary = 0;
+  bool _switching = false;
+
+  Future<int> accelerate(int lanes, bool probe) async {
+    final total = _totalLength;
+    final tag = sharedState.etag;
+    if (!isVideo ||
+        _cancelled ||
+        _switching ||
+        _batch != null ||
+        tag == null ||
+        total == null ||
+        _pump == null ||
+        lanes < 1 ||
+        lanes > 3 ||
+        (probe && lanes != 1)) {
+      return 0;
+    }
+    final batch = _batch = VideoRangeBatch(
+        url: Uri.parse(url),
+        headers: headers,
+        etag: tag,
+        total: total,
+        received: _downloadedBytes,
+        lanes: lanes,
+        probe: probe,
+        onReceived: (bytes) {
+          _receivedChunks++;
+          _receivedBytes += bytes;
+          _scheduleProgress();
+        });
+    final used = await batch.result;
+    if (_batch == batch) _batch = null;
+    return used;
+  }
+
+  void revoke() => _batch?.cancel();
+
+  // Stream directly into the only MediaStreamPump. Decide synchronously at
+  // the boundary, before yielding any part of a crossing network chunk.
+  Stream<List<int>> _ordered(http.StreamedResponse response, int offset,
+      int total, String tag) async* {
+    while (!_cancelled) {
+      List<List<int>>? ready;
+      await for (final chunk in response.stream) {
+        if (_cancelled) return;
+        final batch = _batch;
+        var n = chunk.length;
+        _primary += n;
+        _receivedChunks++;
+        _receivedBytes += n;
+        if (batch != null && offset + n >= batch.boundary) {
+          final blocks = batch.takeReady();
+          if (blocks.isNotEmpty) {
+            _switching = true;
+            n = batch.boundary - offset;
+            ready = blocks;
+            client.close();
+          }
+        }
+        offset += n;
+        if (n > 0) yield n == chunk.length ? chunk : chunk.sublist(0, n);
+        if (ready != null) break;
+      }
+      if (ready == null || _cancelled) return;
+      for (final bytes in ready) {
+        if (_cancelled) return;
+        offset += bytes.length;
+        yield bytes;
+      }
+      if (_cancelled || offset == total) return;
+      client = _client();
+      final next = http.Request('GET', Uri.parse(url));
+      next.headers.addAll(headers);
+      next.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
+      next.headers[HttpHeaders.ifRangeHeader] = tag;
+      next.headers[HttpHeaders.rangeHeader] = 'bytes=$offset-';
+      response = await client.send(next).timeout(const Duration(seconds: 10));
+      if (response.statusCode != 206 ||
+          !mediaIdentityEncoding(response) ||
+          strongMediaTag(response.headers[HttpHeaders.etagHeader]) != tag ||
+          mediaRangeLength(response, offset) != total) {
+        throw const FormatException('分段续传时资源或字节范围改变');
+      }
+      _switching = false;
+    }
+  }
 
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
+    revoke();
     client.close();
     _pump?.cancel();
   }
@@ -969,12 +1092,18 @@ class _WorkerDownloadTask {
         mode: append ? FileMode.append : FileMode.write,
       );
       try {
+        final ordered = isVideo && tag != null && _totalLength != null;
         final pump = MediaStreamPump(
-          stream: response.stream,
+          stream: ordered
+              ? _ordered(response, existingBytes, _totalLength!, tag)
+              : response.stream,
           writer: writer,
           onReceived: (length) {
-            _receivedChunks++;
-            _receivedBytes += length;
+            if (!ordered) {
+              _primary += length;
+              _receivedChunks++;
+              _receivedBytes += length;
+            }
             _downloadedBytes += length;
             _scheduleProgress();
           },
@@ -1036,6 +1165,8 @@ class _WorkerDownloadTask {
         if (await part.exists()) actualLength = await part.length();
       } catch (_) {}
     } finally {
+      _batch?.cancel();
+      await _batch?.result;
       client.close();
       sharedState.producerActive = false;
       _progressTimer?.cancel();
@@ -1076,6 +1207,8 @@ class _WorkerDownloadTask {
       'persistedBytes': _persistedBytes,
       'available': _available,
       'etag': sharedState.etag,
+      'primary': _primary,
+      'sample': _downloadedBytes + (_switching ? 0 : _batch?.received ?? 0),
     });
   }
 
