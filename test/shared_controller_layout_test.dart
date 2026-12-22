@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kirakara_app/data/local_db/local_database.dart';
+import 'package:kirakara_app/domain/media_asset.dart';
 import 'package:kirakara_app/domain/playback_state.dart';
 import 'package:kirakara_app/domain/song.dart';
 import 'package:kirakara_app/engine/stage_renderer.dart';
@@ -38,6 +39,7 @@ class _Offline extends LanServer {
 
 class _Cast extends CastService {
   CastState _state = CastState.idle;
+  VoidCallback? onStop;
 
   @override
   bool get isCasting => _state == CastState.casting;
@@ -55,6 +57,7 @@ class _Cast extends CastService {
 
   @override
   Future<void> disableCastMode({KirakaraShowService? showService}) async {
+    onStop?.call();
     change(CastState.idle);
   }
 }
@@ -70,6 +73,10 @@ class _Stage implements StageRenderer {
 
 class _NoLan implements LanServer {
   @override
+  Uri? get localUri => null;
+  @override
+  Future<void> refreshAddress() async {}
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -83,7 +90,7 @@ void main() {
       calls.add('${call.method}:${call.arguments}');
       return null;
     });
-    Future<void> send(String method, Object value) async {
+    Future<void> send(String method, [Object? value]) async {
       await messenger.handlePlatformMessage(channel.name,
           channel.codec.encodeMethodCall(MethodCall(method, value)), (_) {});
       await tester.pump();
@@ -93,17 +100,21 @@ void main() {
     final playback = PlaybackService(queueService: queue);
     final cast = _Cast();
     final show = KirakaraShowService(playbackService: playback);
+    final assets = ValueNotifier(0);
     final policy = AndroidPlaybackPolicy(playback, show, _NoLan(), cast);
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       policy.dispose();
       messenger.setMockMethodCallHandler(channel, null);
+      assets.dispose();
       await show.dispose();
       cast.dispose();
       playback.dispose();
       queue.dispose();
     });
-    const song = Song(id: '1', title: '第一首', category: 'test', assets: []);
+    final cover = MediaAsset(
+        id: 'cover', type: MediaAssetType.cover, uri: Uri.parse('/art.png'));
+    final song = Song(id: '1', title: '第一首', category: 'test', assets: [cover]);
     playback.setCurrentSong(song);
     cast.change(CastState.searching);
     await tester.pump();
@@ -117,12 +128,25 @@ void main() {
                 visible: policy.pictureInPicture,
                 playback: playback,
                 show: show,
+                assets: assets,
                 child: const Text('点歌界面')))));
     final controller = tester.element(find.text('点歌界面'));
     await send('pictureInPicture', true);
     expect(find.text('点歌界面'), findsNothing);
     expect(find.text('第一首'), findsOneWidget);
     expect(find.text('正在播放'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+    final file = File('assets/branding/app_icon.png');
+    await tester.runAsync(() => precacheImage(FileImage(file), controller));
+    cover.cachedPath = file.path;
+    assets.value++;
+    await tester.pump();
+    final artwork = tester.widget<Image>(find.byType(Image));
+    expect(artwork.image, FileImage(file));
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+    assets.value++;
+    await tester.pump();
+    expect(tester.widget<Image>(find.byType(Image)), same(artwork));
     playback.syncEnginePosition(const Duration(seconds: 18));
     playback.changeVolumeBy(6);
     await tester.pump();
@@ -134,15 +158,48 @@ void main() {
     expect(calls.last, 'castWindow:playing');
     await send('pictureControl', 'replay');
     expect(playback.replayRevision, 1);
+    const noCover = Song(id: '2', title: '第二首', category: 'test', assets: []);
+    queue.addSong(noCover);
+    await send('pictureControl', 'next');
+    expect(find.text('第二首'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
     await send('pictureControl', 'next');
     expect(calls.last, 'castWindow:idle');
     expect(find.text('等待点歌'), findsOneWidget);
+    await send('pictureClosed');
+    expect(cast.state, CastState.idle);
+    cast.change(CastState.casting);
     playback.setCurrentSong(song);
-    cast.change(CastState.idle);
+    await send('pictureInPicture', false);
+    expect(tester.element(find.text('点歌界面')), same(controller));
+    expect(cast.isCasting, isTrue);
+    expect(playback.state.isPlaying, isTrue);
+    await send('pictureInPicture', true);
+    policy.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(cast.isCasting, isTrue);
+    expect(playback.state.isPlaying, isTrue);
+    final waiting = queue.addSong(noCover);
+    final current = playback.state.currentItem;
+    var stops = 0;
+    cast.onStop = () {
+      expect(playback.state.isPlaying, isFalse);
+      stops++;
+    };
+    await send('pictureInPicture', false);
+    expect(cast.isCasting, isTrue);
+    await send('pictureClosed');
+    await send('pictureClosed');
+    expect(stops, 1);
+    expect(cast.state, CastState.idle);
     await send('pictureControl', 'play');
     expect(playback.state.isPlaying, isFalse);
     expect(calls.last, 'castSession:false');
     await send('pictureInPicture', false);
+    policy.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(playback.state.isPlaying, isFalse);
+    expect(playback.state.currentItem, same(current));
+    expect(queue.nextPlayableItem, same(waiting));
     expect(tester.element(find.text('点歌界面')), same(controller));
   });
 

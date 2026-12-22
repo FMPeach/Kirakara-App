@@ -527,6 +527,18 @@ class KirakaraShowService extends ChangeNotifier {
 
   Timer? _framePoller;
 
+  // A paused queue can outlive Android's closed PiP activity. It has no
+  // controller or receiver to sample until the activity is attached again.
+  void setFramePolling(bool enabled) {
+    if (!_started) return;
+    if (enabled) {
+      if (_framePoller == null) _startFramePoller();
+    } else {
+      _framePoller?.cancel();
+      _framePoller = null;
+    }
+  }
+
   void _startFramePoller() {
     _framePoller = Timer.periodic(
       const Duration(milliseconds: 33),

@@ -1,5 +1,6 @@
 package moe.kirakara.app
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
@@ -10,6 +11,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Rational
 import android.view.View
 import android.widget.Toast
@@ -17,12 +19,28 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     private var host: PlaybackHost? = null
     private var castWindow: String? = null
+    private var inPicture = false
+
+    // Some phone shells dismiss the task with their own × instead of sending
+    // setCloseAction. Confirm the exit only after the activity has stopped.
+    private fun canDismissPicture() = castWindow != null && !isFinishing &&
+        !isChangingConfigurations && !isDestroyed &&
+        getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private val confirmDismiss = Runnable {
+        if (lifecycle.currentState == Lifecycle.State.CREATED && !isInPictureInPictureMode &&
+            canDismissPicture()) {
+            host?.policy?.pictureControl("close")
+        }
+    }
 
     private fun pictureAction(command: String, title: String, icon: Int): RemoteAction {
         val intent = Intent(this, CastPlaybackService::class.java).setAction(command)
@@ -47,17 +65,24 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= 31) {
             params.setAutoEnterEnabled(castWindow != null).setSeamlessResizeEnabled(false)
         }
+        if (Build.VERSION.SDK_INT >= 33 && castWindow != null) {
+            params.setCloseAction(pictureAction("close", "停止投屏", android.R.drawable.ic_menu_close_clear_cancel))
+        }
         return params.build()
     }
 
     internal fun updateCastWindow(mode: String?, warn: Boolean = true) {
-        if (castWindow == mode ||
+        if (isFinishing || castWindow == mode ||
             !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         val opening = castWindow == null && mode != null
         castWindow = mode
+        if (mode == null) window.decorView.removeCallbacks(confirmDismiss)
         val ready = runCatching { setPictureInPictureParams(pictureParams()) }.isSuccess
         if (opening && ready && warn) {
-            Toast.makeText(this, "切换应用时请保留画中画，关闭后投屏可能卡顿", Toast.LENGTH_LONG).show()
+            val message = if (Build.VERSION.SDK_INT >= 33)
+                "画中画可拖到屏幕边缘收起，点 × 将暂停并停止投屏"
+            else "切换应用时请保留画中画，关闭后投屏可能卡顿"
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
         if (mode == null && isInPictureInPictureMode) moveTaskToBack(true)
     }
@@ -71,6 +96,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onPictureInPictureModeChanged(pip: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(pip, config)
+        window.decorView.removeCallbacks(confirmDismiss)
+        if (Build.VERSION.SDK_INT >= 33 && inPicture && !pip && canDismissPicture()) {
+            // Allow onStop and onPictureInPictureModeChanged in either order.
+            window.decorView.postDelayed(confirmDismiss, 400)
+        }
+        inPicture = pip
         host?.policy?.pictureMode(pip)
         if (!pip) hideSystemBars()
     }
@@ -103,6 +134,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        window.decorView.removeCallbacks(confirmDismiss)
         host?.policy?.lan?.setForeground(true)
     }
 
@@ -127,19 +159,20 @@ class MainActivity : FlutterActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    override fun provideFlutterEngine(context: Context): FlutterEngine? = PlaybackHost.casting?.engine
+    override fun provideFlutterEngine(context: Context): FlutterEngine? = PlaybackHost.reusable?.engine
 
     override fun shouldDestroyEngineWithHost() = host?.retained != true
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         NativeStage.ensureLoaded()
         super.configureFlutterEngine(flutterEngine)
-        val owner = PlaybackHost.casting ?: PlaybackHost(applicationContext, flutterEngine)
+        val owner = PlaybackHost.reusable ?: PlaybackHost(applicationContext, flutterEngine)
         host = owner
         owner.attach(this)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        window.decorView.removeCallbacks(confirmDismiss)
         host?.detach(this)
         super.cleanUpFlutterEngine(flutterEngine)
     }

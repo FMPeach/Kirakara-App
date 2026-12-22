@@ -275,6 +275,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
                   visible: _androidSession!.pictureInPicture,
                   playback: playbackService,
                   show: kirakaraShowService,
+                  assets: _assetCache,
                   child: navigator!,
                 ),
               ),

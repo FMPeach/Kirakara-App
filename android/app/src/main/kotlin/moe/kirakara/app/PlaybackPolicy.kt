@@ -101,9 +101,9 @@ internal class PlaybackPolicy(
     }
 
     fun pictureControl(action: String) {
-        if (castActive && !closed && activity?.isInPictureInPictureMode == true) {
-            channel.invokeMethod("pictureControl", action)
-        }
+        if (!castActive || closed) return
+        if (action == "close") channel.invokeMethod("pictureClosed", null)
+        else channel.invokeMethod("pictureControl", action)
     }
 
     fun pictureMode(active: Boolean) {
@@ -117,7 +117,7 @@ internal class PlaybackPolicy(
     }
 
     fun detach() {
-        if (activity?.isInPictureInPictureMode == true) pictureMode(false)
+        if (castActive || activity?.isInPictureInPictureMode == true) pictureMode(false)
         activity = null
         lan.setForeground(false)
     }

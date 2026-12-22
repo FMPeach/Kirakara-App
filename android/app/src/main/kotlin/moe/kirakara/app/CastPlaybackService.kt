@@ -30,9 +30,9 @@ class CastPlaybackService : Service() {
 
     // PiP actions target this private service without bringing the controller to the front.
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val policy = PlaybackHost.casting?.policy
-        if (policy == null) stopSelf(startId)
-        else intent?.action?.let { policy.pictureControl(it) }
+        val host = PlaybackHost.casting
+        if (host == null) stopSelf(startId)
+        else intent?.action?.let { host.pictureControl(it) }
         return START_NOT_STICKY
     }
 

@@ -25,6 +25,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   final CastService cast;
   final pictureInPicture = ValueNotifier(false);
   bool get _notControlling => _background || pictureInPicture.value;
+  bool _closingPicture = false;
   String? _windowMode;
   static const _channel = MethodChannel('kirakara/android_session');
   bool _granted = false,
@@ -70,7 +71,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   }
 
   void _syncWindow() {
-    if (_disposed || !cast.isCasting) return;
+    if (_disposed || _closingPicture || !cast.isCasting) return;
     final state = playback.state;
     // The card reads song details in Flutter. Only the Android buttons need IPC.
     final mode = state.currentItem == null
@@ -94,6 +95,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   }
 
   bool _authorize(VoidCallback retry) {
+    if (_closingPicture) return false;
     if (cast.isCasting || (_canPlay && _granted)) return true;
     if (_pending) return false;
     _pending = true;
@@ -168,9 +170,24 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
       pictureInPicture.value = call.arguments == true;
       return;
     }
+    if (call.method == 'pictureClosed') {
+      // The system can report the window gone before confirming dismissal.
+      if (!cast.isCasting || _closingPicture) return;
+      _closingPicture = true;
+      try {
+        _interrupted = false;
+        _pause(resume: false);
+        show.setFramePolling(false);
+        await cast.disableCastMode(showService: show);
+      } finally {
+        _closingPicture = false;
+      }
+      return;
+    }
     if (call.method == 'pictureControl') {
       if (!pictureInPicture.value ||
           !cast.isCasting ||
+          _closingPicture ||
           playback.state.currentItem == null) {
         return;
       }
@@ -216,6 +233,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _background = false;
+      show.setFramePolling(true);
       unawaited(_refreshLan());
       _resume();
     } else if (state == AppLifecycleState.hidden ||

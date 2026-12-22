@@ -13,9 +13,11 @@ internal class PlaybackHost(private val app: Context, val engine: FlutterEngine)
     companion object {
         var casting: PlaybackHost? = null
             private set
+        private var paused: PlaybackHost? = null
+        val reusable get() = casting ?: paused
     }
 
-    val retained get() = casting === this
+    val retained get() = reusable === this
     private val messenger = engine.dartExecutor.binaryMessenger
     private val stage = StageTexture(engine.renderer)
     private val stageChannel = MethodChannel(messenger, "kirakara/stage_texture")
@@ -49,7 +51,20 @@ internal class PlaybackHost(private val app: Context, val engine: FlutterEngine)
     }
 
     fun attach(activity: MainActivity) {
+        if (paused === this) paused = null
         policy.attach(activity)
+    }
+
+    fun pictureControl(action: String) {
+        val controller = policy.activity ?: return
+        if (casting !== this || controller.isFinishing || !controller.isInPictureInPictureMode) return
+        policy.pictureControl(action)
+        if (action == "close") {
+            // Finish the PiP promptly, independently of the DLNA Stop round trip.
+            // Keep the paused queue in this process until the controller returns.
+            paused = this
+            controller.finish()
+        }
     }
 
     fun detach(activity: MainActivity) {
@@ -59,7 +74,6 @@ internal class PlaybackHost(private val app: Context, val engine: FlutterEngine)
     }
 
     private fun setCasting(active: Boolean) {
-        if (active == retained) return
         val intent = Intent(app, CastPlaybackService::class.java)
         if (active) {
             app.startForegroundService(intent)
@@ -68,7 +82,7 @@ internal class PlaybackHost(private val app: Context, val engine: FlutterEngine)
             casting = null
             app.stopService(intent)
             // Let the platform channel finish replying before destroying a headless engine.
-            if (policy.activity == null) Handler(Looper.getMainLooper()).post {
+            if (!retained && policy.activity == null) Handler(Looper.getMainLooper()).post {
                 if (!retained && policy.activity == null) {
                     close()
                     engine.destroy()
