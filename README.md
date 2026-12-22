@@ -27,6 +27,7 @@ Windows 用户可以从 [Releases](https://github.com/FMPeach/Kirakara-App/relea
 - [x] 预览窗口显示时间和二维码等信息
 - [ ] 单屏模式下预览窗口可全屏
 - [ ] 快进、快退等点歌细节功能
+- [ ] Cast端音画同步调节
 - [x] 点歌历史功能
 - [x] 更美观的界面
 
