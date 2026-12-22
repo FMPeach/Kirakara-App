@@ -233,7 +233,7 @@ jobs:
           bash tool/ci/package-macos.sh "$app"
       - uses: actions/upload-artifact@v7
         with:
-          path: build/releases/Kirakara-macos-arm64.dmg
+          path: build/releases/Kirakara-*-macos-arm64.dmg
           archive: false
           if-no-files-found: error
           retention-days: 7

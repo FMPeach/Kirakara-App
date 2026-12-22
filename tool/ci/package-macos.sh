@@ -4,7 +4,9 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 app=${1:-"$root/build/macos/Build/Products/Release/kirakara_app.app"}
 work="$root/build/dmg"
-output="$root/build/releases/Kirakara-macos-arm64.dmg"
+source "$root/tool/macos_version.sh"
+version=${display_version//[!A-Za-z0-9._+-]/-}
+output="$root/build/releases/Kirakara-$version-macos-arm64.dmg"
 
 codesign --verify --deep --strict "$app"
 mkdir -p "$work" "$(dirname "$output")"
