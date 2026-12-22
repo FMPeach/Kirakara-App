@@ -21,14 +21,20 @@ class CastPlaybackService : Service() {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Kirakara 无线投屏")
             .setContentText("点按返回点歌界面")
-            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, controller, PendingIntent.FLAG_IMMUTABLE))
             .build()
         startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
     }
 
-    // The Activity owns the engine. Restarting this service alone cannot resume a stream.
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
+    // PiP actions target this private service without bringing the controller to the front.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val policy = PlaybackHost.casting?.policy
+        if (policy == null) stopSelf(startId)
+        else intent?.action?.let { policy.pictureControl(it) }
+        return START_NOT_STICKY
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }

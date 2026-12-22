@@ -27,6 +27,7 @@ import '../services/playback_slot_manager.dart';
 import '../services/queue_service.dart';
 import '../services/search_service.dart';
 import '../services/settings_service.dart';
+import '../ui/shell/cast_picture.dart';
 import '../ui/shell/controller_services.dart';
 import '../ui/shell/controller_shell.dart';
 import '../ui/theme/kirakara_theme.dart';
@@ -266,7 +267,17 @@ class _KirakaraAppState extends State<KirakaraApp> {
       debugShowCheckedModeBanner: false,
       title: 'Kira Karaoke',
       theme: buildKirakaraTheme(),
-      builder: Platform.isAndroid ? KiraDesignCanvas.fitNavigator : null,
+      builder: !Platform.isAndroid
+          ? null
+          : (context, navigator) => KiraDesignCanvas.fitNavigator(
+                context,
+                CastPicture(
+                  visible: _androidSession!.pictureInPicture,
+                  playback: playbackService,
+                  show: kirakaraShowService,
+                  child: navigator!,
+                ),
+              ),
       home: ControllerShell(
         services: ControllerServices(
           searchService: searchService,

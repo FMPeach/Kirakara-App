@@ -16,6 +16,7 @@
         <activity android:name=".MainActivity"
             android:exported="true" android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
+            android:supportsPictureInPicture="true"
             android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
             <!-- Keep the controller landscape on Android 16 tablets too. -->
@@ -27,7 +28,7 @@
             </intent-filter>
         </activity>
         <service android:name=".CastPlaybackService"
-            android:exported="false" android:stopWithTask="true"
+            android:exported="false" android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>

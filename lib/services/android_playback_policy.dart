@@ -14,7 +14,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _channel.setMethodCallHandler(_event);
     show.authorizePlayback = _authorize;
-    playback.addListener(_releaseIfIdle);
+    playback.addListener(_playbackChanged);
     cast.addListener(_castChanged);
     _castChanged();
   }
@@ -23,6 +23,9 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   final KirakaraShowService show;
   final LanServer lan;
   final CastService cast;
+  final pictureInPicture = ValueNotifier(false);
+  bool get _notControlling => _background || pictureInPicture.value;
+  String? _windowMode;
   static const _channel = MethodChannel('kirakara/android_session');
   bool _granted = false,
       _pending = false,
@@ -32,7 +35,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
   bool _interrupted = false;
   CastState _castState = CastState.idle;
 
-  bool get _canPlay => cast.isCasting || (!_interrupted && !_background);
+  bool get _canPlay => cast.isCasting || (!_interrupted && !_notControlling);
 
   void _castChanged() {
     final next = cast.state;
@@ -42,7 +45,8 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     // Start on receiver selection while the activity is visible. Merely
     // opening the device list (SSDP discovery) leaves CastState idle.
     if (next == CastState.idle || previous == CastState.idle) {
-      unawaited(_setCastSession(next != CastState.idle));
+      _windowMode = null;
+      unawaited(_sendSession('castSession', next != CastState.idle));
     }
     if (next == CastState.casting) {
       // The receiver owns the sound. Leave other apps free to use the phone.
@@ -50,20 +54,40 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
       _releaseFocus();
       _resume();
     } else if (previous == CastState.casting) {
-      if (_background) {
+      if (_notControlling) {
         _pauseLocalPlayback();
       } else if (playback.state.isPlaying) {
         // Show restores local output when the receiver disconnects.
         _authorize(() {});
       }
     }
+    _syncWindow();
   }
 
-  Future<void> _setCastSession(bool active) async {
+  void _playbackChanged() {
+    _releaseIfIdle();
+    _syncWindow();
+  }
+
+  void _syncWindow() {
+    if (_disposed || !cast.isCasting) return;
+    final state = playback.state;
+    // The card reads song details in Flutter. Only the Android buttons need IPC.
+    final mode = state.currentItem == null
+        ? 'idle'
+        : state.isPlaying
+            ? 'playing'
+            : 'paused';
+    if (_windowMode == mode) return;
+    _windowMode = mode;
+    unawaited(_sendSession('castWindow', mode));
+  }
+
+  Future<void> _sendSession(String method, Object value) async {
     try {
-      await _channel.invokeMethod<void>('castSession', active);
+      await _channel.invokeMethod<void>(method, value);
     } on PlatformException catch (error) {
-      debugPrint('Android Cast foreground service unavailable: ${error.code}');
+      debugPrint('Android Cast session unavailable: ${error.code}');
     } on MissingPluginException {
       // The activity may already have released the session.
     }
@@ -140,6 +164,28 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
 
   Future<void> _event(MethodCall call) async {
     if (_disposed) return;
+    if (call.method == 'pictureInPicture') {
+      pictureInPicture.value = call.arguments == true;
+      return;
+    }
+    if (call.method == 'pictureControl') {
+      if (!pictureInPicture.value ||
+          !cast.isCasting ||
+          playback.state.currentItem == null) {
+        return;
+      }
+      switch (call.arguments) {
+        case 'play':
+          playback.play();
+        case 'pause':
+          playback.pause();
+        case 'replay':
+          playback.replay();
+        case 'next':
+          playback.next(requestedByUser: true);
+      }
+      return;
+    }
     // Queued focus/noisy callbacks from the old local route can arrive late.
     if (cast.isCasting && call.method != 'network') return;
     switch (call.method) {
@@ -161,7 +207,7 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
     final before = lan.localUri;
     await lan.refreshAddress();
     if (!_disposed && before != lan.localUri && cast.isEnabled) {
-      if (_background) _pauseLocalPlayback();
+      if (_notControlling) _pauseLocalPlayback();
       await cast.disableCastMode(showService: show);
     }
   }
@@ -173,7 +219,8 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
       unawaited(_refreshLan());
       _resume();
     } else if (state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused) {
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
       if (_background) return;
       _background = true;
       if (!cast.isCasting) _pauseLocalPlayback();
@@ -182,10 +229,13 @@ class AndroidPlaybackPolicy with WidgetsBindingObserver {
 
   void dispose() {
     _disposed = true;
+    pictureInPicture.dispose();
     WidgetsBinding.instance.removeObserver(this);
     cast.removeListener(_castChanged);
-    if (_castState != CastState.idle) unawaited(_setCastSession(false));
-    playback.removeListener(_releaseIfIdle);
+    if (_castState != CastState.idle) {
+      unawaited(_sendSession('castSession', false));
+    }
+    playback.removeListener(_playbackChanged);
     show.authorizePlayback = null;
     _channel.setMethodCallHandler(null);
     if (_granted || _pending) unawaited(_channel.invokeMethod<void>('release'));

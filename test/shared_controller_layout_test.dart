@@ -22,6 +22,7 @@ import 'package:kirakara_app/services/settings_service.dart';
 import 'package:kirakara_app/ui/screens/controller_screen.dart';
 import 'package:kirakara_app/ui/shell/controller_shell.dart';
 import 'package:kirakara_app/ui/widgets/kira_design_canvas.dart';
+import 'package:kirakara_app/ui/shell/cast_picture.dart';
 import 'package:kirakara_app/ui/shell/controller_services.dart';
 import 'package:kirakara_app/ui/theme/kirakara_theme.dart';
 
@@ -67,7 +68,84 @@ class _Stage implements StageRenderer {
       const ColoredBox(key: ValueKey('android-texture'), color: Colors.black);
 }
 
+class _NoLan implements LanServer {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  testWidgets('Android picture controls follow the active Cast window',
+      (tester) async {
+    const channel = MethodChannel('kirakara/android_session');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add('${call.method}:${call.arguments}');
+      return null;
+    });
+    Future<void> send(String method, Object value) async {
+      await messenger.handlePlatformMessage(channel.name,
+          channel.codec.encodeMethodCall(MethodCall(method, value)), (_) {});
+      await tester.pump();
+    }
+
+    final queue = QueueService();
+    final playback = PlaybackService(queueService: queue);
+    final cast = _Cast();
+    final show = KirakaraShowService(playbackService: playback);
+    final policy = AndroidPlaybackPolicy(playback, show, _NoLan(), cast);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      policy.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+      await show.dispose();
+      cast.dispose();
+      playback.dispose();
+      queue.dispose();
+    });
+    const song = Song(id: '1', title: '第一首', category: 'test', assets: []);
+    playback.setCurrentSong(song);
+    cast.change(CastState.searching);
+    await tester.pump();
+    expect(calls, ['castSession:true']);
+    cast.change(CastState.casting);
+    await send('pictureControl', 'pause');
+    expect(playback.state.isPlaying, isTrue);
+    await tester.pumpWidget(MaterialApp(
+        home: KiraDesignCanvas(
+            child: CastPicture(
+                visible: policy.pictureInPicture,
+                playback: playback,
+                show: show,
+                child: const Text('点歌界面')))));
+    final controller = tester.element(find.text('点歌界面'));
+    await send('pictureInPicture', true);
+    expect(find.text('点歌界面'), findsNothing);
+    expect(find.text('第一首'), findsOneWidget);
+    expect(find.text('正在播放'), findsOneWidget);
+    playback.syncEnginePosition(const Duration(seconds: 18));
+    playback.changeVolumeBy(6);
+    await tester.pump();
+    expect(calls, ['castSession:true', 'castWindow:playing']);
+    await send('pictureControl', 'pause');
+    expect(calls.last, 'castWindow:paused');
+    expect(find.text('已暂停'), findsOneWidget);
+    await send('pictureControl', 'play');
+    expect(calls.last, 'castWindow:playing');
+    await send('pictureControl', 'replay');
+    expect(playback.replayRevision, 1);
+    await send('pictureControl', 'next');
+    expect(calls.last, 'castWindow:idle');
+    expect(find.text('等待点歌'), findsOneWidget);
+    playback.setCurrentSong(song);
+    cast.change(CastState.idle);
+    await send('pictureControl', 'play');
+    expect(playback.state.isPlaying, isFalse);
+    expect(calls.last, 'castSession:false');
+    await send('pictureInPicture', false);
+    expect(tester.element(find.text('点歌界面')), same(controller));
+  });
+
   testWidgets(
       'Android uses the PC controller, dialogs and a single landscape viewport',
       (tester) async {

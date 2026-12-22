@@ -19,12 +19,13 @@ import java.net.Inet4Address
 
 /** Match the address used by the ordering QR, even when cellular or a VPN is the default. */
 internal class LanNetwork(
-    private val activity: Activity,
+    private val app: Context,
     private val handler: Handler,
+    private val controller: () -> Activity?,
     changed: () -> Unit,
 ) {
-    private val connectivity = activity.getSystemService(ConnectivityManager::class.java)
-    private val preferences = activity.getSharedPreferences("lan", Context.MODE_PRIVATE)
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    private val preferences = app.getSharedPreferences("lan", Context.MODE_PRIVATE)
     private val request = NetworkRequest.Builder()
         .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
         .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build()
@@ -39,15 +40,16 @@ internal class LanNetwork(
         const val WIFI_NAME_REQUEST = 0x4b52
     }
 
-    private fun hasPermission() = activity.checkSelfPermission(
+    private fun hasPermission() = app.checkSelfPermission(
         Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     fun shouldRequest() = !hasPermission() && !preferences.getBoolean("askedForSsid", false) &&
-        activity.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI)
+        app.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI)
 
     fun requestPermission() {
         if (!shouldRequest()) return
-        if (!activity.hasWindowFocus()) {
+        val activity = controller()
+        if (activity == null || !activity.hasWindowFocus()) {
             pendingRequest = true
             return
         }
@@ -74,7 +76,7 @@ internal class LanNetwork(
     }
 
     private fun canReadName() = hasPermission() &&
-        activity.getSystemService(LocationManager::class.java).isLocationEnabled
+        app.getSystemService(LocationManager::class.java).isLocationEnabled
 
     fun refreshAccess() {
         val allowed = canReadName()
@@ -154,7 +156,7 @@ internal class LanNetwork(
             !includeName -> lastWifi?.takeIf { it.first == network }?.second
             Build.VERSION.SDK_INT >= 31 -> link.ssid
             else -> try {
-                activity.applicationContext.getSystemService(WifiManager::class.java)
+                app.getSystemService(WifiManager::class.java)
                     .connectionInfo?.ssid
             } catch (_: SecurityException) { null }
         }

@@ -1,21 +1,79 @@
 package moe.kirakara.app
 
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import android.view.View
+import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
-import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
-    private var channel: MethodChannel? = null
-    private var windowChannel: MethodChannel? = null
-    private var stage: StageTexture? = null
-    private var policy: PlaybackPolicy? = null
+    private var host: PlaybackHost? = null
+    private var castWindow: String? = null
+
+    private fun pictureAction(command: String, title: String, icon: Int): RemoteAction {
+        val intent = Intent(this, CastPlaybackService::class.java).setAction(command)
+        val action = PendingIntent.getService(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        return RemoteAction(Icon.createWithResource(this, icon), title, title, action)
+    }
+
+    private fun pictureParams(): PictureInPictureParams {
+        val actions = when (castWindow) {
+            "playing", "paused" -> listOf(
+                pictureAction("replay", "重唱", android.R.drawable.ic_media_previous),
+                if (castWindow == "playing")
+                    pictureAction("pause", "暂停", android.R.drawable.ic_media_pause)
+                else pictureAction("play", "播放", android.R.drawable.ic_media_play),
+                pictureAction("next", "切歌", android.R.drawable.ic_media_next),
+            )
+            else -> emptyList()
+        }
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setActions(actions)
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setAutoEnterEnabled(castWindow != null).setSeamlessResizeEnabled(false)
+        }
+        return params.build()
+    }
+
+    internal fun updateCastWindow(mode: String?, warn: Boolean = true) {
+        if (castWindow == mode ||
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        val opening = castWindow == null && mode != null
+        castWindow = mode
+        val ready = runCatching { setPictureInPictureParams(pictureParams()) }.isSuccess
+        if (opening && ready && warn) {
+            Toast.makeText(this, "切换应用时请保留画中画，关闭后投屏可能卡顿", Toast.LENGTH_LONG).show()
+        }
+        if (mode == null && isInPictureInPictureMode) moveTaskToBack(true)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && castWindow != null && !isFinishing && !isInPictureInPictureMode) {
+            runCatching { enterPictureInPictureMode(pictureParams()) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(pip: Boolean, config: Configuration) {
+        super.onPictureInPictureModeChanged(pip, config)
+        host?.policy?.pictureMode(pip)
+        if (!pip) hideSystemBars()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,17 +97,17 @@ class MainActivity : FlutterActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             hideSystemBars()
-            policy?.lan?.onFocus()
+            host?.policy?.lan?.onFocus()
         }
     }
 
     override fun onResume() {
         super.onResume()
-        policy?.lan?.setForeground(true)
+        host?.policy?.lan?.setForeground(true)
     }
 
     override fun onPause() {
-        policy?.lan?.setForeground(false)
+        host?.policy?.lan?.setForeground(false)
         super.onPause()
     }
 
@@ -59,7 +117,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == LanNetwork.WIFI_NAME_REQUEST) policy?.lan?.refreshAccess()
+        if (requestCode == LanNetwork.WIFI_NAME_REQUEST) host?.policy?.lan?.refreshAccess()
     }
 
     private fun hideSystemBars() {
@@ -69,49 +127,20 @@ class MainActivity : FlutterActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    override fun provideFlutterEngine(context: Context): FlutterEngine? = PlaybackHost.casting?.engine
+
+    override fun shouldDestroyEngineWithHost() = host?.retained != true
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         NativeStage.ensureLoaded()
         super.configureFlutterEngine(flutterEngine)
-        val texture = StageTexture(flutterEngine.renderer)
-        stage = texture
-        policy = PlaybackPolicy(this, flutterEngine.dartExecutor.binaryMessenger)
-        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kirakara/stage_texture")
-            .also { it.setMethodCallHandler(texture) }
-        windowChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kirakara/window")
-        windowChannel?.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "getLanNetworkInfo" -> result.success(policy?.lan?.read(call.arguments as? String))
-                "shouldRequestWifiName" -> result.success(policy?.lan?.shouldRequest() == true)
-                "requestWifiName" -> {
-                    policy?.lan?.requestPermission()
-                    result.success(null)
-                }
-                "prepareShowFonts" -> {
-                    val app = applicationContext
-                    thread(name = "Kirakara fonts") {
-                        result.success(runCatching { prepareShowFonts(app) }.getOrNull())
-                    }
-                }
-                "getAppVersion" -> result.success(BuildConfig.VERSION_NAME)
-                "getAppInfo" -> result.success(mapOf(
-                    "name" to getString(R.string.app_name),
-                    "version" to BuildConfig.VERSION_NAME,
-                    "developer" to getString(R.string.app_developer),
-                ))
-                else -> result.notImplemented()
-            }
-        }
+        val owner = PlaybackHost.casting ?: PlaybackHost(applicationContext, flutterEngine)
+        host = owner
+        owner.attach(this)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        windowChannel?.setMethodCallHandler(null)
-        windowChannel = null
-        policy?.close()
-        policy = null
-        channel?.setMethodCallHandler(null)
-        channel = null
-        stage?.close()
-        stage = null
+        host?.detach(this)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

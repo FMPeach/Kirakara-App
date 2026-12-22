@@ -327,7 +327,14 @@ class _ControllerScreenState extends State<ControllerScreen> {
         ),
       ),
     );
-    if (mounted && exit == true) await SystemNavigator.pop();
+    if (!mounted || exit != true) return;
+    // Explicit exit ends the receiver session, unlike leaving the controller.
+    if (Platform.isAndroid && widget.castService.state != CastState.idle) {
+      widget.playbackService.pause();
+      await widget.castService
+          .disableCastMode(showService: widget.kirakaraShowService);
+    }
+    if (mounted) await SystemNavigator.pop();
   }
 
   Future<void> _runSearch(String query) async {
