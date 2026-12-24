@@ -79,7 +79,7 @@ class WindowsNativeMediaIo {
     _ensurePolling();
     return WindowsNativeMediaIoDownload._(
       result: completer.future,
-      accelerate: (lanes, probe) async {
+      accelerate: (plan) async {
         if (_downloads[id] != pending || pending.wave != null) return 0;
         final wave = pending.wave = Completer<int>();
         final serial = ++pending.serial;
@@ -87,8 +87,9 @@ class WindowsNativeMediaIo {
           final accepted = await _channel.invokeMethod<bool>('boost', {
             'id': id,
             'serial': serial,
-            'lanes': lanes,
-            'probe': probe ? 1 : 0,
+            'lanes': plan.lanes,
+            'gap': plan.gap,
+            'length': plan.length,
           });
           if (accepted != true) pending.retire(0);
         } on PlatformException {
@@ -250,19 +251,18 @@ class WindowsNativeMediaIoDownload implements VideoRangeTransfer {
   WindowsNativeMediaIoDownload._({
     required this.result,
     required void Function() cancel,
-    required Future<int> Function(int, bool) accelerate,
+    required Future<int> Function(VideoRangePlan) accelerate,
     required void Function() revoke,
   })  : _cancel = cancel,
         _accelerate = accelerate,
         _revoke = revoke;
 
-  final Future<int> Function(int, bool) _accelerate;
+  final Future<int> Function(VideoRangePlan) _accelerate;
   final void Function() _revoke;
   @override
   void revoke() => _revoke();
   @override
-  Future<int> accelerate(int lanes, {required bool probe}) =>
-      _accelerate(lanes, probe);
+  Future<int> accelerate(VideoRangePlan plan) => _accelerate(plan);
 
   final Future<MediaIoWorkerAttemptResult> result;
   final void Function() _cancel;

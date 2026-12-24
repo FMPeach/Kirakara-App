@@ -338,15 +338,17 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
 
   // A caller lends at most three permits in addition to the existing GET.
   // Range children only own memory. This object remains the sole file writer.
-  bool Boost(int64_t serial, int64_t lanes, bool probe) {
+  bool Boost(int64_t serial, int64_t lanes, int64_t gap, int64_t block) {
     std::lock_guard<std::mutex> lock(state_mutex_);
     if (state_.status != DownloadStatus::kRunning || state_.etag.empty() ||
         state_.total_length <= 0 || wave_ || serial <= state_.wave_done ||
-        cancelled_ || lanes < 1 || lanes > 3 || (probe && lanes != 1)) return false;
+        cancelled_ || lanes < 1 || lanes > 3 ||
+        gap < kMiB / 2 || gap > 3 * kMiB ||
+        block < kMiB / 4 || block > 2 * kMiB) return false;
     const uint64_t total = static_cast<uint64_t>(state_.total_length);
-    const uint64_t first = state_.downloaded_bytes + (probe ? 2 : 3) * kMiB;
+    const uint64_t first = state_.downloaded_bytes + static_cast<uint64_t>(gap);
     if (first >= total) return false;
-    const uint64_t length = (probe ? 1 : 2) * kMiB;
+    const uint64_t length = static_cast<uint64_t>(block);
     wave_ = std::make_unique<Wave>();
     wave_->serial = serial;
     try {
@@ -397,11 +399,12 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
   }
 
  private:
-  static constexpr uint64_t kMiB = 1024 * 1024;
+  static constexpr int64_t kMiB = 1024 * 1024;
   struct Block {
     uint64_t start{}, end{}, total{};
     std::atomic<uint64_t> received{};
     std::atomic<bool> valid{};
+    std::atomic<bool> rejected{};
     std::vector<uint8_t> data;
   };
 
@@ -431,6 +434,9 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
     state_.wave_bytes = static_cast<int64_t>(used);
     uint64_t held = 0;
     for (const auto& lane : wave.lanes) {
+      // Matches rangeRejected in video_range_batch.dart. A late helper
+      // remains retryable, unlike an incompatible range or validator.
+      if (lane->range_->rejected.load()) state_.wave_bytes = -1;
       state_.received_bytes += lane->range_->received.load();
       held += lane->range_->data.size();
     }
@@ -441,7 +447,10 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
     auto& block = *range_;
     if (status != HTTP_STATUS_PARTIAL_CONTENT || etag != previous_tag_ ||
         !IdentityEncoding(request) ||
-        !MatchesRange(request, block.start, block.end, block.total)) return;
+        !MatchesRange(request, block.start, block.end, block.total)) {
+      block.rejected.store(status < 500);
+      return;
+    }
     const auto length = static_cast<size_t>(block.end - block.start);
     block.data.resize(length);
     size_t offset = 0;
@@ -955,9 +964,9 @@ class MediaIoRuntime {
     return true;
   }
 
-  bool Boost(int64_t id, int64_t serial, int64_t lanes, bool probe) {
+  bool Boost(int64_t id, int64_t serial, int64_t lanes, int64_t gap, int64_t block) {
     const auto task = Find(id);
-    return task && task->Boost(serial, lanes, probe);
+    return task && task->Boost(serial, lanes, gap, block);
   }
   void Revoke(int64_t id) {
     const auto task = Find(id);
@@ -1138,7 +1147,8 @@ void HandleMethodCall(
   if (call.method_name() == "boost") {
     result->Success(EncodableValue(g_media_io_runtime->Boost(
         IntValue(arguments, "id"), IntValue(arguments, "serial"),
-        IntValue(arguments, "lanes"), IntValue(arguments, "probe") != 0)));
+        IntValue(arguments, "lanes"), IntValue(arguments, "gap"),
+        IntValue(arguments, "length"))));
     return;
   }
   if (call.method_name() == "revoke") {

@@ -85,20 +85,19 @@ class MediaIoWorkerServerMetrics {
 class MediaIoWorkerDownload implements VideoRangeTransfer {
   MediaIoWorkerDownload._({
     required this.result,
-    required Future<int> Function(int, bool) accelerate,
+    required Future<int> Function(VideoRangePlan) accelerate,
     required void Function() revoke,
     required void Function() cancel,
   })  : _cancel = cancel,
         _accelerate = accelerate,
         _revoke = revoke;
 
-  final Future<int> Function(int, bool) _accelerate;
+  final Future<int> Function(VideoRangePlan) _accelerate;
   final void Function() _revoke;
   @override
   void revoke() => _revoke();
   @override
-  Future<int> accelerate(int lanes, {required bool probe}) =>
-      _accelerate(lanes, probe);
+  Future<int> accelerate(VideoRangePlan plan) => _accelerate(plan);
 
   final Future<MediaIoWorkerAttemptResult> result;
   final void Function() _cancel;
@@ -176,10 +175,9 @@ class PlaybackMediaIoWorker {
     });
     return MediaIoWorkerDownload._(
       result: completer.future,
-      accelerate: (lanes, probe) async => await _request('boost', payload: {
+      accelerate: (plan) async => await _request('boost', payload: {
         'id': id,
-        'lanes': lanes,
-        'probe': probe,
+        'plan': plan,
       }) as int,
       revoke: () => _commands?.send({'type': 'revoke', 'id': id}),
       cancel: () => _commands?.send({'type': 'cancel', 'id': id}),
@@ -451,7 +449,7 @@ class _MediaIoWorkerRuntime {
         unawaited(_respond(raw, () async {
           final task = downloads[raw['id']];
           if (task == null) return 0;
-          return task.accelerate(raw['lanes'] as int, raw['probe'] == true);
+          return task.accelerate(raw['plan'] as VideoRangePlan);
         }));
       case 'revoke':
         downloads[raw['id']]?.revoke();
@@ -938,7 +936,7 @@ class _WorkerDownloadTask {
   bool _switching = false;
   bool _sourceChanged = false;
 
-  Future<int> accelerate(int lanes, bool probe) async {
+  Future<int> accelerate(VideoRangePlan plan) async {
     final total = _totalLength;
     final tag = sharedState.etag;
     if (!isVideo ||
@@ -948,9 +946,8 @@ class _WorkerDownloadTask {
         tag == null ||
         total == null ||
         _pump == null ||
-        lanes < 1 ||
-        lanes > 3 ||
-        (probe && lanes != 1)) {
+        plan.lanes < 1 ||
+        plan.lanes > 3) {
       return 0;
     }
     final batch = _batch = VideoRangeBatch(
@@ -959,8 +956,7 @@ class _WorkerDownloadTask {
         etag: tag,
         total: total,
         received: _downloadedBytes,
-        lanes: lanes,
-        probe: probe,
+        plan: plan,
         onReceived: (bytes) {
           _receivedChunks++;
           _receivedBytes += bytes;

@@ -117,6 +117,7 @@ class PlaybackAssetCache extends ChangeNotifier {
   final Map<String, int> _songPriorities = {};
   final Map<String, _VideoWindow> _videos = {};
   _VideoWindow? _borrowing;
+  String? _bufferingSongId;
   final _AsyncPreemptivePermitPool _downloadConnectionPool =
       _AsyncPreemptivePermitPool(4);
   final _PlaybackAssetIoMetrics _ioMetrics = _PlaybackAssetIoMetrics();
@@ -170,6 +171,12 @@ class PlaybackAssetCache extends ChangeNotifier {
         _downloadStateFor(asset).videoDuration = duration;
       }
     }
+  }
+
+  // Android's growing file bypasses the loopback HTTP reader. This is only
+  // a scheduling hint; playback remains governed by the native clock.
+  void noteVideoBuffering(String? songId) {
+    _bufferingSongId = songId;
   }
 
   Future<void> _withPreparedSong(Song song, Future<void> Function() action) {
@@ -2008,6 +2015,7 @@ class _VideoWindow {
   Completer<void>? _cancel;
   int _baselineMs = 0, _primary = 0;
   int? _waitingSince;
+  int _retryAt = 0;
   int _target = 1;
   bool _probe = true;
   bool _disabled = false;
@@ -2037,6 +2045,14 @@ class _VideoWindow {
     _confirmAt = 0;
     _waitingSince = null;
     _baselineMs = 0;
+    _retryAt = 0;
+  }
+
+  void _coolDown() {
+    _retryAt = _clock.elapsedMilliseconds + 5000;
+    _confirmAt = 0;
+    _probe = true;
+    _target = 1;
   }
 
   void sample(MediaIoWorkerProgress progress) {
@@ -2060,7 +2076,9 @@ class _VideoWindow {
     final now = _clock.elapsedMilliseconds;
     final elapsed = now - _baselineMs;
     final committed = progress.persistedBytes;
-    if (cache._mediaIoWorker?.waitingForBytes(path) ?? false) {
+    if (rank == 0 &&
+        (cache._bufferingSongId == songId ||
+            (cache._mediaIoWorker?.waitingForBytes(path) ?? false))) {
       _waitingSince ??= now;
     } else {
       _waitingSince = null;
@@ -2071,7 +2089,7 @@ class _VideoWindow {
       if (committed < _confirmAt || now == _started) return;
       final rate = (committed - _before) * 1000 / (now - _started);
       if (rate < _singleRate * 1.08) {
-        _disabled = true;
+        _coolDown();
         return;
       }
       // Re-evaluate the primary rate too. Don't keep borrowing after a
@@ -2091,22 +2109,28 @@ class _VideoWindow {
     final duration = state.videoDuration.inMilliseconds;
     final demand = duration > 0 ? total * 1150 / duration : 512 * 1024;
     final starved = _waitingSince != null && now - _waitingSince! >= 500;
-    if (_singleRate <= 0 || (_singleRate >= demand && !starved)) {
+    if (now < _retryAt ||
+        _singleRate <= 0 ||
+        (_singleRate >= demand && !starved)) {
       return;
     }
     if (cache._borrowing != null ||
-        total - progress.downloadedBytes < (_probe ? 3 : 4) * mediaMiB) {
+        VideoRangePlan.maxHelpers(total - progress.downloadedBytes) == 0) {
       return;
     }
-    unawaited(_borrow(operation, total));
+    unawaited(_borrow(operation, total, starved));
   }
 
-  Future<void> _borrow(VideoRangeTransfer operation, int total) async {
+  Future<void> _borrow(
+      VideoRangeTransfer operation, int total, bool starved) async {
     cache._borrowing = this;
     final cancel = _cancel = Completer<void>();
     final pool = cache._downloadConnectionPool;
     final leases = <_PreemptiblePermitLease>[];
-    int priority() => rank == 0 ? 3 : 5;
+    // The first helper can reclaim a standby slot during a real stall.
+    // Remaining helpers only borrow genuinely idle slots.
+    int priority() => rank == 0 ? (starved ? 1 : 3) : 5;
+    int sparePriority() => rank == 0 ? 3 : 5;
     void hold(_PreemptiblePermitLease lease) {
       leases.add(lease);
       cache._ioMetrics.connectionOpened();
@@ -2124,27 +2148,30 @@ class _VideoWindow {
         return;
       }
       hold(first);
-      final gap = (_probe ? 2 : 3) * mediaMiB;
-      final remaining = total - state.downloadedBytes - gap;
-      if (remaining < mediaMiB) return;
-      while (
-          leases.length < _target && remaining > leases.length * 2 * mediaMiB) {
-        final extra = pool.tryBorrow(priority);
+      final remaining = total - state.downloadedBytes;
+      final maxHelpers = VideoRangePlan.maxHelpers(remaining);
+      if (maxHelpers == 0) return;
+      final target = starved && !_probe ? 3 : _target;
+      while (leases.length < target && leases.length < maxHelpers) {
+        final extra = pool.tryBorrow(sparePriority);
         if (extra == null) break;
         hold(extra);
       }
       _before = state.downloadedBytes;
       _started = _clock.elapsedMilliseconds;
-      final used = await operation.accelerate(leases.length, probe: _probe);
+      final plan = VideoRangePlan.plan(remaining, leases.length, probe: _probe);
+      final used = await operation.accelerate(plan);
       if (cancel.isCompleted || operation != transfer) return;
-      if (used <= 0) {
+      if (used == rangeRejected) {
         _disabled = true;
+      } else if (used == 0) {
+        _coolDown();
       } else {
-        _confirmAt = _before + gap + used;
+        _confirmAt = _before + plan.gap + used;
       }
     } catch (_) {
       // Losing speculation is not a failure of the primary stream.
-      _disabled = true;
+      if (!cancel.isCompleted && operation == transfer) _coolDown();
     } finally {
       for (final lease in leases) {
         cache._ioMetrics.connectionClosed();

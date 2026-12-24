@@ -19,7 +19,8 @@ enum RangeCase {
   throttled,
   expired,
   cancelled,
-  reordered
+  reordered,
+  tail
 }
 
 /// A primary changes versions between a short read and the retry. Even if
@@ -85,10 +86,11 @@ Future<void> checkVideoReplacement({bool native = false}) async {
 /// Block the primary after a prefix. A completed tail must not grow .part.
 Future<void> checkVideoRanges(RangeCase scenario, {bool native = false}) async {
   const prefix = 64 * 1024 + 17;
-  final multi = scenario == RangeCase.reordered;
-  final total = (multi ? 10 : 4) * mediaMiB + 111;
-  final boundary = prefix + (multi ? 3 : 2) * mediaMiB;
-  final block = (multi ? 2 : 1) * mediaMiB;
+  final tail = scenario == RangeCase.tail;
+  final multi = scenario == RangeCase.reordered || tail;
+  final total = tail ? prefix + 1280 * 1024 : (multi ? 10 : 4) * mediaMiB + 111;
+  final boundary = prefix + (tail ? 512 * 1024 : (multi ? 3 : 2) * mediaMiB);
+  final block = tail ? 256 * 1024 : (multi ? 2 : 1) * mediaMiB;
   final count = multi ? 3 : 1;
   final data = Uint8List(total);
   for (var i = 0; i < total; i++) {
@@ -211,20 +213,29 @@ Future<void> checkVideoRanges(RangeCase scenario, {bool native = false}) async {
       result = task.result;
     }
     await available.future.timeout(timeout);
-    final wave = op.accelerate(count, probe: !multi);
+    final plan = VideoRangePlan.plan(total - prefix, count, probe: !multi);
+    final wave = op.accelerate(plan);
     await helpers.future.timeout(timeout);
     if (scenario == RangeCase.cancelled) op.revoke();
-    if (scenario == RangeCase.success || multi) {
+    final rejected = const {
+      RangeCase.changed,
+      RangeCase.ignored,
+      RangeCase.throttled,
+      RangeCase.expired
+    }.contains(scenario);
+    if (rejected) {
+      expect(await wave.timeout(timeout), rangeRejected);
+    } else if (scenario == RangeCase.success || multi) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     expect(await part.length(), prefix);
     signal(primary);
     final won = scenario == RangeCase.success || multi;
-    expect(await wave.timeout(timeout), won ? block * count : 0);
+    if (!rejected) expect(await wave.timeout(timeout), won ? block * count : 0);
     final completed = await result.timeout(timeout);
     expect(completed.status, MediaIoWorkerAttemptStatus.finished,
         reason: completed.errorMessage);
-    expect(resumed, won ? [boundary + count * block] : isEmpty);
+    expect(resumed, won && !tail ? [boundary + count * block] : isEmpty);
     final bytes = await part.readAsBytes();
     expect(bytes.length, total);
     for (var i = 0; i < total; i++) {

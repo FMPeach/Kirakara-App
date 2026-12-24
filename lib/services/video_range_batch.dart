@@ -10,11 +10,46 @@ import 'media_range.dart';
 /// The owner lends extra permits for one bounded window. No media crosses
 /// the platform channel. Completion acknowledges that all helpers retired.
 abstract interface class VideoRangeTransfer {
-  Future<int> accelerate(int lanes, {required bool probe});
+  /// Bytes used, zero on a transient miss, or [rangeRejected] when the
+  /// server/representation cannot safely be used for further speculation.
+  Future<int> accelerate(VideoRangePlan plan);
   void revoke();
 }
 
 const mediaMiB = 1024 * 1024;
+const rangeRejected = -1;
+
+/// Use the same byte geometry for the isolate and WinHTTP. Near EOF share
+/// the remaining bytes, leaving the primary a head start over each helper.
+class VideoRangePlan {
+  const VideoRangePlan._(this.lanes, this.gap, this.length);
+
+  final int lanes;
+  final int gap;
+  final int length;
+
+  static const minBlock = mediaMiB ~/ 4;
+  static const minGap = 2 * minBlock;
+
+  static int maxHelpers(int remaining) =>
+      ((remaining - minGap) ~/ minBlock).clamp(0, 3);
+
+  static VideoRangePlan plan(int remaining, int lanes, {required bool probe}) {
+    assert(
+        lanes > 0 && lanes <= maxHelpers(remaining) && (!probe || lanes == 1));
+    final gap = (probe ? 2 : 3) * mediaMiB;
+    final length = (probe ? 1 : 2) * mediaMiB;
+    if (remaining >= gap + lanes * length) {
+      return VideoRangePlan._(lanes, gap, length);
+    }
+    // Preserve the usual primary/helper ratio (2:1 or 3:2), but spend the
+    // entire tail in one window rather than reconnecting for a short suffix.
+    final denominator = 2 * lanes + (probe ? 4 : 3);
+    final block = ((remaining * 2 + denominator - 1) ~/ denominator)
+        .clamp(minBlock, (remaining - minGap) ~/ lanes);
+    return VideoRangePlan._(lanes, remaining - lanes * block, block);
+  }
+}
 
 /// Only the primary stream can commit a window. A 206 header reserves nothing:
 /// the entire consecutive prefix must be available when the primary reaches it.
@@ -25,13 +60,12 @@ class VideoRangeBatch {
     required this.etag,
     required this.total,
     required int received,
-    required int lanes,
-    required bool probe,
+    required VideoRangePlan plan,
     required this.onReceived,
-  })  : boundary = received + (probe ? 2 : 3) * mediaMiB,
-        length = (probe ? 1 : 2) * mediaMiB {
-    final count = ((total - boundary + length - 1) ~/ length)
-        .clamp(0, probe ? 1 : lanes.clamp(1, 3));
+  })  : boundary = received + plan.gap,
+        length = plan.length {
+    final count =
+        ((total - boundary + length - 1) ~/ length).clamp(0, plan.lanes);
     _blocks = List.filled(count, null);
     _requests = Future.wait([for (var i = 0; i < count; i++) _read(i)]);
     if (count == 0) cancel();
@@ -65,12 +99,12 @@ class VideoRangeBatch {
     const timeout = Duration(seconds: 10);
     try {
       final response = await _client.send(request).timeout(timeout);
-      if (_closed ||
-          response.statusCode != 206 ||
+      if (_closed) return;
+      if (response.statusCode != 206 ||
           !mediaIdentityEncoding(response) ||
           strongMediaTag(response.headers[HttpHeaders.etagHeader]) != etag ||
           mediaRangeLength(response, start, end: end - 1) != total) {
-        cancel();
+        _finish(response.statusCode >= 500 ? 0 : rangeRejected);
         return;
       }
       final bytes = Uint8List(end - start);

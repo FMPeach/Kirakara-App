@@ -106,6 +106,7 @@ class KirakaraShowService extends ChangeNotifier {
       _slotManager?.removeListener(_syncPreparedSlot);
       if (Platform.isAndroid) _assetCache?.removeListener(_syncPreparedSlot);
       _framePoller?.cancel();
+      if (Platform.isAndroid) _assetCache?.noteVideoBuffering(null);
       _bufferingHud?.clear();
       _bufferingHud = null;
       _hudClock.stop();
@@ -568,6 +569,11 @@ class KirakaraShowService extends ChangeNotifier {
     final songId = state.currentItem?.song.id;
     final loadedCurrentItem =
         itemId != null && itemId == _loadedItemId && songId == _loadedSongId;
+    if (Platform.isAndroid) {
+      final stalled = loadedCurrentItem && _preparingItemId == null &&
+          state.isPlaying && _isBuffering;
+      _assetCache?.noteVideoBuffering(stalled ? songId : null);
+    }
     if (firstDuration && loadedCurrentItem && _engineDuration > Duration.zero) {
       _assetCache?.noteVideoDuration(state.currentItem!.song, _engineDuration);
     }
