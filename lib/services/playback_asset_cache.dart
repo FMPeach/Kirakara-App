@@ -116,7 +116,6 @@ class PlaybackAssetCache extends ChangeNotifier {
   final Map<String, _DownloadState> _downloadStates = {};
   final Map<String, int> _songPriorities = {};
   final Map<String, _VideoWindow> _videos = {};
-  _VideoWindow? _borrowing;
   String? _bufferingSongId;
   final _AsyncPreemptivePermitPool _downloadConnectionPool =
       _AsyncPreemptivePermitPool(25);
@@ -372,7 +371,9 @@ class PlaybackAssetCache extends ChangeNotifier {
     final normalized = priority < 0 ? 0 : priority;
     if (_songPriorities[songId] == normalized) return;
     _songPriorities[songId] = normalized;
-    if (_borrowing?.eligible == false) _borrowing?.revoke();
+    for (final video in _videos.values) {
+      if (video.songId == songId && !video.eligible) video.revoke();
+    }
     _downloadConnectionPool.prioritiesChanged();
   }
 
@@ -662,7 +663,6 @@ class PlaybackAssetCache extends ChangeNotifier {
     _activeAssets[localPath] = asset;
     if (asset.type == MediaAssetType.video) {
       _videos[localPath] = _VideoWindow(this, songId, localPath, state);
-      if (_borrowing?.eligible == false) _borrowing?.revoke();
     }
     future = _ensureOneDownload(
       songId: songId,
@@ -1833,7 +1833,9 @@ class PlaybackAssetCache extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _borrowing?.revoke();
+    for (final video in _videos.values) {
+      video.revoke();
+    }
     _activeAssets.clear();
     _progressNotifyTimer?.cancel();
     _progressNotifyTimer = null;
@@ -2026,11 +2028,9 @@ class _VideoWindow {
 
   int get rank => cache._songPriorities[songId] ?? 2;
 
-  bool get eligible =>
-      !cache._disposed &&
-      !state.complete &&
-      (rank == 0 ||
-          (rank == 1 && !cache._videos.values.any((other) => other.rank == 0)));
+  // Each queued video owns its own range window. Rank 4 is a retired job
+  // finishing its primary transfer after removal from the queue.
+  bool get eligible => !cache._disposed && !state.complete && rank < 4;
 
   void revoke() {
     final cancel = _cancel;
@@ -2116,8 +2116,7 @@ class _VideoWindow {
         (_singleRate >= demand && !starved)) {
       return;
     }
-    if (cache._borrowing != null ||
-        VideoRangePlan.maxHelpers(total - progress.downloadedBytes) == 0) {
+    if (VideoRangePlan.maxHelpers(total - progress.downloadedBytes) == 0) {
       return;
     }
     unawaited(_borrow(operation, total, starved));
@@ -2125,14 +2124,13 @@ class _VideoWindow {
 
   Future<void> _borrow(
       VideoRangeTransfer operation, int total, bool starved) async {
-    cache._borrowing = this;
     final cancel = _cancel = Completer<void>();
     final pool = cache._downloadConnectionPool;
     final leases = <_PreemptiblePermitLease>[];
-    // The first helper can reclaim a standby slot during a real stall.
-    // Remaining helpers only borrow genuinely idle slots.
-    int priority() => rank == 0 ? (starved ? 1 : 3) : 5;
-    int sparePriority() => rank == 0 ? 3 : 5;
+    // Back-of-queue helpers only use spare connections. They must not
+    // preempt a primary download, including their own.
+    int sparePriority() => rank == 0 ? 3 : 4 + rank;
+    int priority() => rank == 0 && starved ? 1 : sparePriority();
     void hold(_PreemptiblePermitLease lease) {
       leases.add(lease);
       cache._ioMetrics.connectionOpened();
@@ -2140,8 +2138,11 @@ class _VideoWindow {
     }
 
     try {
-      final first = await pool.acquire(
-          priority: priority, videoPath: path, cancel: cancel.future);
+      final first = rank >= 2
+          ? pool.tryBorrow(sparePriority, path)
+          : await pool.acquire(
+              priority: priority, videoPath: path, cancel: cancel.future);
+      if (first == null) return;
       if (first.preemptRequested ||
           cancel.isCompleted ||
           !eligible ||
@@ -2181,7 +2182,6 @@ class _VideoWindow {
       }
       if (!cancel.isCompleted) cancel.complete();
       _cancel = null;
-      cache._borrowing = null;
     }
   }
 }

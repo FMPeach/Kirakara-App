@@ -23,6 +23,97 @@ enum RangeCase {
   tail
 }
 
+/// One current video and three queued videos, all on the same slow origin.
+Future<void> checkConcurrentVideoRanges({bool native = false}) async {
+  final dir = await Directory.systemTemp.createTemp('kirakara-concurrent-');
+  final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  final cache = PlaybackAssetCache(
+    baseUrl: 'http://127.0.0.1:${origin.port}/',
+    cacheDir: dir,
+    enableNativeMediaIo: native,
+    maxAutomaticRetries: 0,
+  );
+  const total = 20 * mediaMiB;
+  final songs = List.generate(
+      4,
+      (i) => Song(
+            id: '$i',
+            title: 'video $i',
+            category: 'test',
+            duration: const Duration(seconds: 2),
+            assets: [
+              MediaAsset(
+                  id: 'video-$i',
+                  uri: Uri.parse('/$i.mp4'),
+                  type: MediaAssetType.video),
+            ],
+          ));
+  final helpers = List.filled(songs.length, 0);
+  final full = Completer<void>();
+  final chunk = Uint8List(128 * 1024);
+  Future<void> serve(HttpRequest request) async {
+    final i = int.parse(request.uri.pathSegments.single.split('.').first);
+    final range = request.headers.value('range')?.substring(6).split('-');
+    final start = range == null ? 0 : int.parse(range.first);
+    final helper = range != null && range.last.isNotEmpty;
+    final end = helper ? int.parse(range.last) + 1 : total;
+    printOnFailure('$i: $start-$end helper=$helper');
+    final res = request.response;
+    res.headers.set('etag', '"video-$i"');
+    res.contentLength = end - start;
+    if (range != null) {
+      res.statusCode = 206;
+      res.headers.set('content-range', 'bytes $start-${end - 1}/$total');
+    }
+    try {
+      // The first two waves borrow 1 and 2 lanes. Hold the third wave
+      // until every video has 3 simultaneous helpers beside its primary.
+      if (helper && ++helpers[i] > 3) {
+        if (!full.isCompleted && helpers.every((n) => n >= 6)) full.complete();
+        await full.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+      }
+      for (var pos = start; pos < end; pos += chunk.length) {
+        if (!helper && !full.isCompleted && pos > start) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        res.add(Uint8List.sublistView(
+            chunk, 0, (end - pos).clamp(0, chunk.length)));
+        await res.flush();
+      }
+    } on IOException {
+      // The primary is replaced when a window has been merged.
+    } finally {
+      try {
+        await res.close();
+      } on IOException {
+        // The client can also disconnect before close completes.
+      }
+    }
+  }
+
+  final pending = <Future<void>>[];
+  origin.listen((req) => pending.add(serve(req)));
+  try {
+    for (var i = 0; i < songs.length; i++) {
+      cache.setSongPriority(songs[i].id, i);
+    }
+    await Future.wait(songs.map(cache.cacheQueuedSong))
+        .timeout(const Duration(seconds: 25));
+    expect(helpers, everyElement(greaterThanOrEqualTo(6)));
+    expect(cache.ioDiagnostics.peakActiveConnections, 16);
+    expect(cache.ioDiagnostics.activeConnections, 0);
+    for (final song in songs) {
+      expect(await File(song.assets.single.cachedPath!).length(), total);
+    }
+  } finally {
+    if (!full.isCompleted) full.complete();
+    cache.dispose();
+    await origin.close(force: true);
+    await Future.wait(pending);
+    await dir.delete(recursive: true);
+  }
+}
+
 /// A primary changes versions between a short read and the retry. Even if
 /// the origin wrongly responds with 206, no prefix from v1 may survive.
 Future<void> checkVideoReplacement({bool native = false}) async {

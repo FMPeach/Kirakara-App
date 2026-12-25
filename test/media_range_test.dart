@@ -8,6 +8,7 @@ import 'package:kirakara_app/services/playback_media_io_worker.dart';
 import 'support/video_range_scenario.dart';
 
 void main() {
+  test('worker concurrent video windows', () => checkConcurrentVideoRanges());
   test('worker restarts after an ETag change', () => checkVideoReplacement());
   for (final scenario in RangeCase.values) {
     test('worker Range: ${scenario.name}', () => checkVideoRanges(scenario));

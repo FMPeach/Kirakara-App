@@ -164,12 +164,8 @@ class PlaybackSlotManager extends ChangeNotifier {
       ..song = item.song
       ..priority = 1; // standby = 1
 
-    final previousStandbyId = _standbySlot?.songId;
-    if (previousStandbyId != null &&
-        previousStandbyId != item.song.id &&
-        previousStandbyId != _activeSlot?.songId) {
-      _assetCache?.setSongPriority(previousStandbyId, 4);
-    }
+    // The scheduler already ranked the previous standby. A reorder can
+    // leave it in the queue, where it should keep its download window.
     _standbySlot = slot;
     notifyListeners();
 

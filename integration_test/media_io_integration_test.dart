@@ -60,6 +60,9 @@ void main() {
     }
   }, skip: !Platform.isWindows);
 
+  testWidgets('WinHTTP concurrent video windows',
+      (_) => checkConcurrentVideoRanges(native: true),
+      skip: !Platform.isWindows);
   testWidgets('WinHTTP restarts after an ETag change',
       (_) => checkVideoReplacement(native: true));
   for (final scenario in RangeCase.values) {
