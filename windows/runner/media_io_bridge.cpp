@@ -925,6 +925,10 @@ class NativeDownload : public std::enable_shared_from_this<NativeDownload> {
 
 class MediaIoRuntime {
  public:
+  // PlaybackAssetCache counts primary, range and proxy requests together.
+  // This map only tracks primary tasks and must allow the full pool.
+  static constexpr size_t kMaxDownloads = 25;
+
   MediaIoRuntime() {
     session_ = WinHttpOpen(
         L"Kirakara/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
@@ -955,7 +959,7 @@ class MediaIoRuntime {
         initial_flush_bytes, previous_tag);
     {
       std::lock_guard<std::mutex> lock(tasks_mutex_);
-      if (tasks_.size() >= 4 || tasks_.find(id) != tasks_.end()) {
+      if (tasks_.size() >= kMaxDownloads || tasks_.find(id) != tasks_.end()) {
         return false;
       }
       tasks_.emplace(id, task);

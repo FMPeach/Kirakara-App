@@ -14,6 +14,52 @@ import '../test/support/video_range_scenario.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('WinHTTP accepts the full 25-connection cache pool', (_) async {
+    final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final dir = await Directory.systemTemp.createTemp('kirakara-pool-');
+    final cache = PlaybackAssetCache(
+      baseUrl: 'http://127.0.0.1:${origin.port}/',
+      cacheDir: dir,
+      maxAutomaticRetries: 0,
+    );
+    final full = Completer<void>();
+    var active = 0, peak = 0;
+    origin.listen((request) async {
+      active++;
+      if (active > peak) peak = active;
+      if (active == 25 && !full.isCompleted) full.complete();
+      // Hold connections open until all slots have reached the same origin.
+      await full.future.timeout(const Duration(seconds: 5), onTimeout: () {});
+      active--;
+      request.response.contentLength = 1;
+      request.response.add([1]);
+      await request.response.close();
+    });
+    final song = Song(
+      id: 'pool',
+      title: 'Concurrent downloads',
+      category: 'Test',
+      assets: List.generate(
+          26,
+          (i) => MediaAsset(
+                id: 'video-$i',
+                type: MediaAssetType.video,
+                uri: Uri.parse('/$i.mp4'),
+              )),
+    );
+    try {
+      await cache.ensureSongAssets(song).timeout(const Duration(seconds: 15));
+      expect(peak, 25);
+      expect(cache.ioDiagnostics.peakActiveConnections, 25);
+      expect(song.assets.every((asset) => asset.cachedPath != null), isTrue);
+    } finally {
+      if (!full.isCompleted) full.complete();
+      cache.dispose();
+      await origin.close(force: true);
+      await dir.delete(recursive: true);
+    }
+  }, skip: !Platform.isWindows);
+
   testWidgets('WinHTTP restarts after an ETag change',
       (_) => checkVideoReplacement(native: true));
   for (final scenario in RangeCase.values) {

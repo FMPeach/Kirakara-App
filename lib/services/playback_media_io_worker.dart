@@ -112,13 +112,13 @@ class MediaIoWorkerDownload implements VideoRangeTransfer {
 class PlaybackMediaIoWorker {
   PlaybackMediaIoWorker({this.onServerMetrics, this.reserveProxy});
 
-  final Future<void Function()?> Function(Future<void> disconnected)?
-      reserveProxy;
+  final Future<void Function()?> Function(
+      String localPath, Future<void> disconnected)? reserveProxy;
   final Map<int, Completer<void>> _proxies = {};
 
-  Future<void> _reserve(int id) async {
+  Future<void> _reserve(int id, String localPath) async {
     final done = _proxies[id] = Completer<void>();
-    final release = await reserveProxy?.call(done.future);
+    final release = await reserveProxy?.call(localPath, done.future);
     if (!done.isCompleted && !_disposed) {
       _commands?.send({
         'type': 'proxyGrant',
@@ -270,7 +270,7 @@ class PlaybackMediaIoWorker {
     if (raw is! Map) return;
     final type = raw['type'];
     if (type == 'proxyStart') {
-      unawaited(_reserve(raw['id'] as int));
+      unawaited(_reserve(raw['id'] as int, raw['localPath'] as String));
       return;
     }
     if (type == 'proxyEnd') {
@@ -736,7 +736,8 @@ class _MediaIoWorkerRuntime {
 
     unawaited(request.response.done
         .then<void>((_) => cancel(), onError: (_) => cancel()));
-    mainPort.send({'type': 'proxyStart', 'id': id});
+    mainPort
+        .send({'type': 'proxyStart', 'id': id, 'localPath': asset.localPath});
     try {
       if (!await grant.future
               .timeout(const Duration(seconds: 10), onTimeout: () => false) ||

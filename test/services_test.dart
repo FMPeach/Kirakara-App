@@ -1240,9 +1240,8 @@ void main() {
     }
   });
 
-  test('fifteen mixed assets share four transfers and empty the queue',
-      () async {
-    final client = _ConcurrentVideoHttpClient(count: 15);
+  test('thirty mixed assets share 25 transfers and empty the queue', () async {
+    final client = _ConcurrentVideoHttpClient(count: 30);
     final cacheDir =
         await Directory.systemTemp.createTemp('kirakara_cache_test_');
     addTearDown(() {
@@ -1263,7 +1262,7 @@ void main() {
       MediaAssetType.lyric,
       MediaAssetType.cover,
     ];
-    for (var songIndex = 0; songIndex < 3; songIndex++) {
+    for (var songIndex = 0; songIndex < 6; songIndex++) {
       final song = Song(
         id: 'parallel-song-$songIndex',
         title: 'Parallel Song $songIndex',
@@ -1284,17 +1283,18 @@ void main() {
         ..prefetchPlaybackAssets(song);
     }
 
-    for (var i = 0; i < 100 && client.active != 4; i++) {
+    for (var i = 0; i < 100 && client.active != 25; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    expect(client.active, 4);
+    expect(client.active, 25);
 
     for (final release in client.release) {
       release.complete();
     }
     await Future.wait(client.started.map((c) => c.future))
         .timeout(const Duration(seconds: 3));
-    expect(client.maxActive, 4);
+    expect(client.maxActive, 25);
+    expect(cache.ioDiagnostics.peakActiveConnections, 25);
     expect(client.requestCount, everyElement(greaterThanOrEqualTo(1)));
     for (var i = 0; i < 40 && client.active > 0; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
@@ -1308,7 +1308,9 @@ void main() {
 
   test('promoted asset preempts and reconnects the latest lowest priority',
       () async {
-    final client = _ConcurrentVideoHttpClient(count: 5, resumableIndex: 3);
+    const limit = 25;
+    final client =
+        _ConcurrentVideoHttpClient(count: limit + 1, resumableIndex: limit - 1);
     final cacheDir =
         await Directory.systemTemp.createTemp('kirakara_cache_test_');
     addTearDown(() {
@@ -1327,7 +1329,7 @@ void main() {
       title: 'Low Priority',
       category: 'Test',
       assets: List.generate(
-        4,
+        limit,
         (index) => MediaAsset(
           id: 'low-priority-$index',
           type: MediaAssetType.video,
@@ -1343,12 +1345,12 @@ void main() {
         MediaAsset(
           id: 'promoted',
           type: MediaAssetType.video,
-          uri: Uri.parse('/media/video4.mp4'),
+          uri: Uri.parse('/media/video$limit.mp4'),
         ),
       ],
     );
     cache.setSongPriority(lowPriority.id, 3);
-    // 缓存查询是异步的。逐个确认入池，明确索引 3 的连接确实是最新连接，
+    // 缓存查询是异步的。逐个确认入池，确保最后一个连接确实是最新连接，
     // 避免用文件 stat 的完成顺序来猜测抢占对象。
     for (var i = 0; i < lowPriority.assets.length; i++) {
       cache.prefetchPlaybackAssets(Song(
@@ -1368,24 +1370,24 @@ void main() {
     cache
       ..setSongPriority(promoted.id, 0)
       ..prefetchPlaybackAssets(promoted);
-    await client.started[4].future.timeout(const Duration(seconds: 1));
+    await client.started[limit].future.timeout(const Duration(seconds: 1));
 
-    client.release[4].complete();
-    for (var i = 0; i < 40 && client.requestCount[3] < 2; i++) {
+    client.release[limit].complete();
+    for (var i = 0; i < 40 && client.requestCount[limit - 1] < 2; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
     expect(
-      client.requestCount[3],
+      client.requestCount[limit - 1],
       2,
       reason:
           'requests=${client.requestCount}, diagnostics=${cache.ioDiagnostics}',
     );
-    expect(client.requestRanges[3], [null, 'bytes=2-']);
-    expect(client.requestCount.take(3), everyElement(1));
+    expect(client.requestRanges[limit - 1], [null, 'bytes=2-']);
+    expect(client.requestCount.take(limit - 1), everyElement(1));
     expect(cache.ioDiagnostics.preemptions, 1);
-    expect(cache.ioDiagnostics.preemptionHandlers, 6);
+    expect(cache.ioDiagnostics.preemptionHandlers, limit + 2);
 
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < limit; i++) {
       client.release[i].complete();
     }
     for (var i = 0; i < 40 && client.active > 0; i++) {

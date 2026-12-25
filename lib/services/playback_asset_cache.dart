@@ -119,7 +119,7 @@ class PlaybackAssetCache extends ChangeNotifier {
   _VideoWindow? _borrowing;
   String? _bufferingSongId;
   final _AsyncPreemptivePermitPool _downloadConnectionPool =
-      _AsyncPreemptivePermitPool(4);
+      _AsyncPreemptivePermitPool(25);
   final _PlaybackAssetIoMetrics _ioMetrics = _PlaybackAssetIoMetrics();
   PlaybackMediaIoWorker? _mediaIoWorker;
   WindowsNativeMediaIo? _nativeMediaIo;
@@ -366,7 +366,7 @@ class PlaybackAssetCache extends ChangeNotifier {
 
   /// 设置歌曲下载优先级：0=当前播放，1=standby，数值越大越靠后。
   ///
-  /// 当前首和下一首共用四路预算。阻塞播放的回源优先，封面最后。
+  /// 所有歌曲共用连接池。阻塞播放的回源优先，封面最后。
   /// 被抢占资源保留 `.part` 并稍后 Range 续传。
   void setSongPriority(String songId, int priority) {
     final normalized = priority < 0 ? 0 : priority;
@@ -684,8 +684,10 @@ class PlaybackAssetCache extends ChangeNotifier {
     await future;
   }
 
-  Future<VoidCallback?> _reserveProxy(Future<void> disconnected) async {
+  Future<VoidCallback?> _reserveProxy(
+      String localPath, Future<void> disconnected) async {
     final lease = await _downloadConnectionPool.acquire(
+      videoPath: localPath,
       priority: () => 0,
       cancel: disconnected,
     );
@@ -728,6 +730,7 @@ class PlaybackAssetCache extends ChangeNotifier {
     while (!_disposed) {
       var retryAfterFailure = false;
       final connectionLease = await _downloadConnectionPool.acquire(
+        videoPath: asset.type == MediaAssetType.video ? localPath : null,
         priority: () => _basePriority(songId, asset),
       );
       if (connectionLease.preemptRequested) {
@@ -1532,7 +1535,7 @@ class PlaybackAssetCache extends ChangeNotifier {
       return;
     }
 
-    final release = await _reserveProxy(
+    final release = await _reserveProxy(_localPathFor(asset),
         request.response.done.then<void>((_) {}, onError: (_) {}));
     if (release == null) return;
     final remoteRequest = http.Request('GET', Uri.parse(url));
@@ -1788,8 +1791,7 @@ class PlaybackAssetCache extends ChangeNotifier {
         MediaAssetType.cover => '封面',
       };
 
-  /// 进度通知合并窗口。下载池最多允许 4 条响应流同时写盘，逐块直发会以
-  /// 数百赫兹的节奏重建监听 UI（点歌列表对话框），并连带触发同步文件查询。
+  /// 合并并发下载的进度通知，避免逐块重建点歌列表和查询文件。
   static const _progressNotifyInterval = Duration(milliseconds: 120);
   DateTime? _lastProgressNotifyAt;
   Timer? _progressNotifyTimer;
@@ -2138,8 +2140,8 @@ class _VideoWindow {
     }
 
     try {
-      final first =
-          await pool.acquire(priority: priority, cancel: cancel.future);
+      final first = await pool.acquire(
+          priority: priority, videoPath: path, cancel: cancel.future);
       if (first.preemptRequested ||
           cancel.isCompleted ||
           !eligible ||
@@ -2153,7 +2155,7 @@ class _VideoWindow {
       if (maxHelpers == 0) return;
       final target = starved && !_probe ? 3 : _target;
       while (leases.length < target && leases.length < maxHelpers) {
-        final extra = pool.tryBorrow(sparePriority);
+        final extra = pool.tryBorrow(sparePriority, path);
         if (extra == null) break;
         hold(extra);
       }
@@ -2255,7 +2257,7 @@ class _DownloadState {
 
 enum _DownloadAttemptResult { finished, preempted, failed, sourceChanged }
 
-/// 全资源并发池。正常最多允许 4 条响应流同时拉取并写盘。
+/// 全资源共用一个并发池。同一视频的主下载、分段和播放器回源合计最多四路。
 ///
 /// 如果池已满而更高优先级任务正在等待，最新、最低优先级的活动连接会收到
 /// 抢占信号。下载循环随即取消响应流并保留 `.part`，重新排队后通过 Range
@@ -2264,6 +2266,7 @@ class _AsyncPreemptivePermitPool {
   _AsyncPreemptivePermitPool(this._limit);
 
   final int _limit;
+  static const _videoLimit = 4;
   final List<_PreemptivePermitRequest> _waiters = [];
   final Set<_PreemptiblePermitLease> _active = {};
   int _sequence = 0;
@@ -2271,6 +2274,7 @@ class _AsyncPreemptivePermitPool {
 
   Future<_PreemptiblePermitLease> acquire({
     required int Function() priority,
+    String? videoPath,
     Future<void>? cancel,
   }) {
     if (_disposed) {
@@ -2278,6 +2282,7 @@ class _AsyncPreemptivePermitPool {
     }
     final request = _PreemptivePermitRequest(
       priority: priority,
+      videoPath: videoPath,
       sequence: _sequence++,
     );
     _waiters.add(request);
@@ -2290,18 +2295,27 @@ class _AsyncPreemptivePermitPool {
     return request.completer.future;
   }
 
-  _PreemptiblePermitLease? tryBorrow(int Function() priority) {
-    if (_disposed || _active.length >= _limit || _waiters.isNotEmpty) {
+  bool _videoFull(String path) =>
+      _active.where((lease) => lease.videoPath == path).length >= _videoLimit;
+
+  _PreemptiblePermitLease? tryBorrow(
+      int Function() priority, String videoPath) {
+    if (_disposed ||
+        _active.length >= _limit ||
+        _videoFull(videoPath) ||
+        _waiters.any((w) => w.videoPath == null || !_videoFull(w.videoPath!))) {
       return null;
     }
-    return _grant(priority, _sequence++);
+    return _grant(priority, _sequence++, videoPath);
   }
 
-  _PreemptiblePermitLease _grant(int Function() priority, int sequence) {
+  _PreemptiblePermitLease _grant(
+      int Function() priority, int sequence, String? videoPath) {
     late final _PreemptiblePermitLease lease;
     lease = _PreemptiblePermitLease(
       priority: priority,
       sequence: sequence,
+      videoPath: videoPath,
       onRelease: () {
         if (_active.remove(lease)) _schedule();
       },
@@ -2313,16 +2327,30 @@ class _AsyncPreemptivePermitPool {
   void prioritiesChanged() => _schedule();
 
   void _schedule() {
-    if (_disposed) return;
+    if (_disposed || _waiters.isEmpty) return;
     _sortWaiters();
 
-    while (_active.length < _limit && _waiters.isNotEmpty) {
-      final request = _waiters.removeAt(0);
-      request.completer.complete(_grant(request.priority, request.sequence));
+    // A fifth request for one video can reclaim its own helper, but must
+    // neither block a different song nor evict one of its connections.
+    final blocked = <String, List<_PreemptivePermitRequest>>{};
+    final global = <_PreemptivePermitRequest>[];
+    for (final request in _waiters) {
+      final path = request.videoPath;
+      if (path != null && _videoFull(path)) {
+        (blocked[path] ??= []).add(request);
+      } else if (_active.length >= _limit) {
+        global.add(request);
+      } else {
+        request.completer
+            .complete(_grant(request.priority, request.sequence, path));
+      }
     }
-
-    if (_waiters.isEmpty || _active.length < _limit) return;
-    _requestPreemptions();
+    _waiters.removeWhere((request) => request.completer.isCompleted);
+    for (final entry in blocked.entries) {
+      _requestPreemptions(
+          entry.value, _active.where((lease) => lease.videoPath == entry.key));
+    }
+    if (global.isNotEmpty) _requestPreemptions(global, _active);
   }
 
   void _sortWaiters() {
@@ -2332,19 +2360,20 @@ class _AsyncPreemptivePermitPool {
     });
   }
 
-  void _requestPreemptions() {
+  void _requestPreemptions(List<_PreemptivePermitRequest> waiters,
+      Iterable<_PreemptiblePermitLease> leases) {
     final pendingPreemptions =
-        _active.where((lease) => lease.preemptRequested).length;
-    if (pendingPreemptions >= _waiters.length) return;
+        leases.where((lease) => lease.preemptRequested).length;
+    if (pendingPreemptions >= waiters.length) return;
 
-    final candidates = _active
+    final candidates = leases
         .where((lease) => !lease.preemptRequested)
         .toList(growable: false)
       ..sort((a, b) {
         final byPriority = b.priority().compareTo(a.priority());
         return byPriority != 0 ? byPriority : b.sequence.compareTo(a.sequence);
       });
-    final unmatchedWaiters = _waiters.skip(pendingPreemptions).toList();
+    final unmatchedWaiters = waiters.skip(pendingPreemptions).toList();
     final count = candidates.length < unmatchedWaiters.length
         ? candidates.length
         : unmatchedWaiters.length;
@@ -2376,10 +2405,12 @@ class _AsyncPreemptivePermitPool {
 class _PreemptivePermitRequest {
   _PreemptivePermitRequest({
     required this.priority,
+    required this.videoPath,
     required this.sequence,
   });
 
   final int Function() priority;
+  final String? videoPath;
   final int sequence;
   final Completer<_PreemptiblePermitLease> completer =
       Completer<_PreemptiblePermitLease>();
@@ -2388,16 +2419,19 @@ class _PreemptivePermitRequest {
 class _PreemptiblePermitLease {
   _PreemptiblePermitLease({
     required this.priority,
+    required this.videoPath,
     required this.sequence,
     required void Function() onRelease,
   }) : _onRelease = onRelease;
 
   _PreemptiblePermitLease.cancelled(this.priority)
       : sequence = -1,
+        videoPath = null,
         _onRelease = _noop,
         _preemptRequested = true;
 
   final int Function() priority;
+  final String? videoPath;
   final int sequence;
   final void Function() _onRelease;
   void Function()? _preemptHandler;
