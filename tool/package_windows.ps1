@@ -14,6 +14,10 @@ try {
   $env:KIRAKARA_PACKAGE_VERSION = $package.version
   $env:KIRAKARA_PACKAGE_BUILD_VERSION = $package.buildVersion
   if (-not $SkipBuild) {
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+      & (Join-Path $root 'flutterw.ps1') test --reporter expanded test/cast_diagnostics_test.dart test/dlna_services_test.dart
+      if ($LASTEXITCODE -ne 0) { throw 'Windows Cast tests failed.' }
+    }
     & (Join-Path $root 'flutterw.ps1') build windows --release
     if ($LASTEXITCODE -ne 0) { throw 'Windows Release build failed.' }
   }

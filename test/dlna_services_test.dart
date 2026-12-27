@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kirakara_app/services/cast_diagnostics.dart';
 import 'package:kirakara_app/services/cast_service.dart';
 import 'package:kirakara_app/services/dlna/dlna_control_point.dart';
 import 'package:kirakara_app/services/dlna/dlna_device.dart';
@@ -467,6 +469,99 @@ void main() {
     });
   });
 
+  group('Cast failure diagnostics', () {
+    late Directory dir;
+    late CastService service;
+    late _FakeControlPoint control;
+    late _FakeShowService show;
+    late List<CastReport> reports;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('kirakara-cast-service-');
+      reports = [];
+      control = _FakeControlPoint();
+      show = _FakeShowService();
+      service = CastService(
+        discoveryService: _FakeDiscoveryService([_device()]),
+        controlPoint: control,
+        receiverMonitorInterval: const Duration(milliseconds: 5),
+      )..diagnostics = (CastDiagnostics(directory: dir)..onReport = reports.add);
+    });
+    tearDown(() {
+      service.dispose();
+      dir.deleteSync(recursive: true);
+    });
+
+    test('a failed initial stop prevents startup and can be retried', () async {
+      show.failStopAt = 1;
+      await expectLater(
+          service.connectToDevice(_device(), show), throwsStateError);
+      expect(show.startCalls, 0);
+      expect(reports.single.details, contains('停止旧会话'));
+      expect(service.state, CastState.idle);
+      expect(dir.listSync(), isEmpty);
+      await service.connectToDevice(_device(), show);
+      expect(service.isCasting, isTrue);
+      await service.stopCast();
+      expect(dir.listSync(), isEmpty);
+    });
+
+    test('cleanup cannot replace a receiver failure', () async {
+      final cause = StateError('private receiver details');
+      control.connectError = cause;
+      show.failStopAt = 2;
+      await expectLater(
+          service.connectToDevice(_device(), show), throwsA(same(cause)));
+      expect(service.diagnostics!.lastFailure!.$1, same(cause));
+      expect(reports.single.details, isNot(contains('private receiver')));
+      expect(service.state, CastState.idle);
+      expect(dir.listSync(), isEmpty);
+    });
+
+    test('cancellation while Play is pending retires the old operation', () async {
+      final gate = control.connectGate = Completer<void>();
+      final connecting = service.connectToDevice(_device(), show);
+      await Future<void>.delayed(Duration.zero);
+      expect(service.state, CastState.searching);
+      await service.stopCast();
+      expect(dir.listSync(), isEmpty);
+      gate.completeError(StateError('late reply'));
+      await connecting;
+      expect(service.state, CastState.idle);
+      expect(reports, isEmpty);
+      expect(dir.listSync(), isEmpty);
+    });
+
+    test('a late Play success cannot revive a stopped encoder', () async {
+      final gate = control.connectGate = Completer<void>();
+      final connecting = service.connectToDevice(_device(), show);
+      await Future<void>.delayed(Duration.zero);
+      show.port = 0;
+      gate.complete();
+      await expectLater(connecting, throwsStateError);
+      expect(service.state, CastState.idle);
+      expect(reports.single.details, contains('本机投屏输出已停止'));
+      expect(dir.listSync(), isEmpty);
+    });
+
+    test('a failed live stop keeps monitoring the original session', () async {
+      await service.connectToDevice(_device(), show);
+      final operation = show.operation;
+      show.failStopAt = 2;
+      await expectLater(service.stopCast(), throwsStateError);
+      expect(service.isCasting, isTrue);
+      expect(show.operation, operation);
+      expect(reports.single.details, contains('停止投屏'));
+      show.port = 0;
+      for (var i = 0; i < 60 && service.isCasting; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(service.state, CastState.idle);
+      expect(reports, hasLength(2));
+      expect(reports.last.details, contains('本机投屏输出已停止'));
+      expect(dir.listSync(), isEmpty);
+    });
+  });
+
   group('CastService state machine', () {
     test('manual renderer joins the normal list and Cast control path',
         () async {
@@ -812,6 +907,12 @@ class _FakeShowService extends KirakaraShowService {
 
   int startCalls = 0;
   int stopCalls = 0;
+  int port = 14000;
+  int? failStopAt;
+  int? operation;
+
+  @override
+  void setCastOperation(int id) => operation = id;
 
   @override
   bool startCastStream(int port) {
@@ -820,11 +921,12 @@ class _FakeShowService extends KirakaraShowService {
   }
 
   @override
-  int get castStreamPort => 14000;
+  int get castStreamPort => port;
 
   @override
   void stopCastStream() {
     stopCalls++;
+    if (stopCalls == failStopAt) throw StateError('stop failed');
   }
 }
 

@@ -59,6 +59,8 @@ class CastService extends ChangeNotifier {
   int _receiverStoppedPolls = 0;
   bool _receiverSupportsPolling = true;
   CastDiagnostics? diagnostics;
+  CastOperation? _discoveryTrace;
+  CastOperation? _connectingTrace;
   CastOperation? _liveTrace;
 
   Future<void> _multicast(bool enabled) async {
@@ -75,6 +77,8 @@ class CastService extends ChangeNotifier {
 
   void _cancelDiscovery() {
     _discoveryGeneration++;
+    _discoveryTrace?.close();
+    _discoveryTrace = null;
     _discoveryService.cancelDiscovery();
     if (_isDiscovering && Platform.isAndroid) unawaited(_multicast(false));
     _isDiscovering = false;
@@ -115,6 +119,7 @@ class CastService extends ChangeNotifier {
   Future<void> refreshDevices() async {
     if (!_isEnabled || _isDiscovering) return;
     final trace = diagnostics?.begin('search');
+    _discoveryTrace = trace;
     final session = _sessionGeneration;
     final generation = ++_discoveryGeneration;
     _isDiscovering = true;
@@ -192,6 +197,7 @@ class CastService extends ChangeNotifier {
       if (trace == null) rethrow;
     } finally {
       trace?.close();
+      if (identical(_discoveryTrace, trace)) _discoveryTrace = null;
       if (_isEnabled && generation == _discoveryGeneration) {
         if (Platform.isAndroid) unawaited(_multicast(false));
         _isDiscovering = false;
@@ -249,6 +255,7 @@ class CastService extends ChangeNotifier {
       await _stopCast(showService, trace);
       if (generation != _sessionGeneration || disconnect) return;
       generation = ++_sessionGeneration;
+      _connectingTrace = trace;
       _activeDevice = device;
       _targetName = device.friendlyName;
       _mpegTsUrl = null;
@@ -274,13 +281,20 @@ class CastService extends ChangeNotifier {
             streamUri,
             title: 'Kira Karaoke',
           );
-      trace?.step('uri');
+      trace?.step('prepareRenderer');
       await (trace?.track(connect) ?? connect());
       debugPrint('[cast-timing] dlna setTransportUriAndPlay '
           '${startWatch.elapsedMilliseconds}ms');
       if (generation != _sessionGeneration) return;
+      // The encoder can stop while we wait for the receiver's Play response.
+      trace?.step('monitor');
+      if (trace != null && showService.castStreamPort == 0) {
+        trace.step('encoderStopped');
+        throw StateError('投屏输出已停止');
+      }
       _state = CastState.casting;
       trace?.step('live');
+      _connectingTrace = null;
       _liveTrace = trace;
       _startReceiverMonitor(device, generation);
       notifyListeners();
@@ -289,19 +303,15 @@ class CastService extends ChangeNotifier {
       trace?.fail(error, stack);
       if (!starting) rethrow;
       try {
+        trace?.step('rollback');
         _stopNativeStream(showService);
       } catch (_) {
         // Keep the startup exception and its original stack.
       }
-      _activeShowService = null;
-      _activeDevice = null;
-      _targetName = null;
-      _mpegTsUrl = null;
-      _state = CastState.idle;
-      _lastError = error.toString();
-      notifyListeners();
+      _clearSession(error.toString());
       rethrow;
     } finally {
+      if (identical(_connectingTrace, trace)) _connectingTrace = null;
       if (trace != _liveTrace) trace?.close();
     }
   }
@@ -379,17 +389,46 @@ class CastService extends ChangeNotifier {
     if (releasing != null) await releasing;
     if (generation != _sessionGeneration) return;
     if (!Platform.isAndroid) {
-      if (trace != null) service?.setCastOperation(trace.id);
-      service?.stopCastStream();
+      try {
+        if (trace != null) service?.setCastOperation(trace.nativeId);
+        service?.stopCastStream();
+      } catch (error) {
+        // A failed stop must not strand a live session without a monitor,
+        // or leave a cancelled connection permanently in "searching".
+        var stillRunning = isCasting && _liveTrace != null;
+        if (stillRunning) {
+          try {
+            stillRunning = service != null && service.castStreamPort != 0;
+            if (stillRunning) service?.setCastOperation(_liveTrace!.nativeId);
+          } catch (_) {
+            // Preserve the stop error. The monitor will recheck the port.
+          }
+        }
+        if (device != null && stillRunning) {
+          _isEnabled = true;
+          _startReceiverMonitor(device, generation);
+          notifyListeners();
+        } else {
+          _clearSession(error.toString());
+        }
+        rethrow;
+      }
     }
+    debugPrint('[cast-timing] stopCast ${stopWatch.elapsedMilliseconds}ms');
+    _clearSession();
+  }
+
+  void _clearSession([String? message]) {
+    // A cancelled Play request can remain in flight after the stream stopped.
+    _connectingTrace?.close();
+    _connectingTrace = null;
     _liveTrace?.close();
     _liveTrace = null;
-    debugPrint('[cast-timing] stopCast ${stopWatch.elapsedMilliseconds}ms');
     _activeShowService = null;
     _activeDevice = null;
     _targetName = null;
     _mpegTsUrl = null;
-    _lastError = null;
+    _lastError = message;
     _state = CastState.idle;
     notifyListeners();
   }
@@ -418,7 +457,7 @@ class CastService extends ChangeNotifier {
     CastOperation? trace,
   }) async {
     trace?.step('ffi');
-    if (trace != null) showService.setCastOperation(trace.id);
+    if (trace != null) showService.setCastOperation(trace.nativeId);
     final started = Platform.isAndroid
         ? await showService.changeAndroidCast(0)
         : showService.startCastStream(0);
@@ -449,10 +488,20 @@ class CastService extends ChangeNotifier {
         _activeDevice?.id != device.id) {
       return;
     }
-    if ((Platform.isAndroid || Platform.isWindows) &&
-        _activeShowService?.castStreamPort == 0) {
-      _finishRemoteDisconnect(generation, '投屏编码已停止，已恢复本机播放');
-      return;
+    if (_monitorNativePort) {
+      final bool stopped;
+      try {
+        stopped = _activeShowService?.castStreamPort == 0;
+      } catch (error, stack) {
+        _finishRemoteDisconnect(generation, '无法读取投屏状态', 'monitor',
+            cause: error, stack: stack);
+        return;
+      }
+      if (stopped) {
+        _finishRemoteDisconnect(
+            generation, '投屏编码已停止，已恢复本机播放', 'encoderStopped');
+        return;
+      }
     }
     if (!_receiverSupportsPolling) return;
     _receiverPollInFlight = true;
@@ -466,12 +515,12 @@ class CastService extends ChangeNotifier {
           transportState == DlnaTransportState.noMedia) {
         _receiverStoppedPolls++;
         if (_receiverStoppedPolls >= _receiverStoppedThreshold) {
-          _finishRemoteDisconnect(generation, '投屏设备已断开连接');
+          _finishRemoteDisconnect(generation, '投屏设备已断开连接', 'rendererStopped');
         }
       } else {
         _receiverStoppedPolls = 0;
       }
-    } catch (error) {
+    } catch (error, stack) {
       if (generation != _sessionGeneration || _activeDevice?.id != device.id) {
         return;
       }
@@ -480,7 +529,7 @@ class CastService extends ChangeNotifier {
           error is! HttpException) {
         // Some older renderers can play a URI but reject GetTransportInfo.
         // Disable monitoring instead of tearing down a working stream.
-        if (Platform.isAndroid || Platform.isWindows) {
+        if (_monitorNativePort) {
           _receiverSupportsPolling = false;
         } else {
           _cancelReceiverMonitor();
@@ -491,34 +540,31 @@ class CastService extends ChangeNotifier {
       _receiverStoppedPolls = 0;
       _receiverPollFailures++;
       if (_receiverPollFailures >= _receiverFailureThreshold) {
-        _finishRemoteDisconnect(generation, '无法连接投屏设备，投屏已断开');
+        _finishRemoteDisconnect(generation, '无法连接投屏设备，投屏已断开', 'rendererOffline',
+            cause: error, stack: stack);
       }
     } finally {
       _receiverPollInFlight = false;
     }
   }
 
-  void _finishRemoteDisconnect(int generation, String message) {
+  bool get _monitorNativePort =>
+      Platform.isAndroid || Platform.isWindows || _liveTrace != null;
+
+  void _finishRemoteDisconnect(int generation, String message, String reason,
+      {Object? cause, StackTrace? stack}) {
     if (generation != _sessionGeneration) return;
     _sessionGeneration++;
     _cancelReceiverMonitor();
-    final trace = _liveTrace;
-    _liveTrace = null;
+    _liveTrace?.step(reason);
+    _liveTrace?.fail(cause ?? StateError(message), stack ?? StackTrace.current);
     try {
-      if (trace != null) trace.fail(StateError(message), StackTrace.current);
       _stopNativeStream(_activeShowService);
-    } catch (error, stack) {
-      debugPrintStack(stackTrace: stack);
+    } catch (_, cleanupStack) {
+      debugPrintStack(stackTrace: cleanupStack);
     } finally {
-      trace?.close();
+      _clearSession(message);
     }
-    _activeShowService = null;
-    _activeDevice = null;
-    _targetName = null;
-    _mpegTsUrl = null;
-    _state = CastState.idle;
-    _lastError = message;
-    notifyListeners();
   }
 
   void _cancelReceiverMonitor() {
@@ -538,6 +584,8 @@ class CastService extends ChangeNotifier {
     _cancelReceiverMonitor();
     try {
       _stopNativeStream(_activeShowService);
+    } catch (_, stack) {
+      debugPrintStack(stackTrace: stack);
     } finally {
       diagnostics?.close();
     }

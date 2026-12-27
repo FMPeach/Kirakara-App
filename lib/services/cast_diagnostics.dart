@@ -12,9 +12,14 @@ const _labels = {
   'ffi': '调用 Show',
   'returned': '原生启动返回',
   'port': '获取投屏端口',
+  'prepareRenderer': '准备 DLNA 设备',
   'uri': '设置 DLNA 地址',
   'play': '请求播放',
   'live': '投屏运行中',
+  'encoderStopped': '本机投屏输出已停止',
+  'rendererStopped': '接收端已停止播放',
+  'rendererOffline': '接收端连接超时或断开',
+  'monitor': '读取本机投屏状态',
   'stop': '停止投屏',
   'manual': '手动添加设备',
   'start': '启动投屏',
@@ -27,7 +32,10 @@ const _labels = {
   'nv12': 'NV12 初始化',
   'video': '启动 H.264',
   'audio': '启动 AAC',
+  'audioGate': '切换本机音频输出',
   'activate': '激活编码器',
+  'manager': '创建并绑定 DXGI 设备管理器',
+  'configure': '配置编码器',
   'input': 'ProcessInput',
   'ProcessOutput': 'ProcessOutput',
   'MFTEnumEx': 'MFTEnumEx',
@@ -163,6 +171,8 @@ class CastOperation {
   RandomAccessFile? _handle;
   File? _file;
   bool _closed = false;
+  // Never ask Show to start a sidecar without a recoverable App journal.
+  int get nativeId => _handle == null || _closed ? 0 : id;
   static CastOperation? get current =>
       Zone.current[CastOperation] as CastOperation?;
   Future<void> track(Future<void> Function() run) =>
@@ -188,7 +198,10 @@ class CastOperation {
             'time': time
           })}\n');
       _handle?.flushSync();
-    } catch (_) {}
+    } catch (_) {
+      _finish(_handle, _file);
+      _handle = null;
+    }
   }
 
   void fail(Object error, StackTrace stack) {
@@ -223,6 +236,7 @@ CastReport _report(
   };
   final info = <String, String>{}, pending = <String, String>{};
   String? done, first, last;
+  var detailedFailure = false;
   if (file != null) {
     try {
       final native =
@@ -230,7 +244,7 @@ CastReport _report(
       if (native.lengthSync() <= 80000) {
         final lines = native.readAsStringSync().split('\n')..removeLast();
         for (final line in lines) {
-          final fields = line.split('|');
+          final fields = line.trimRight().split('|');
           if (fields.length != 4) continue;
           final [part, api, status, value] = fields;
           if (!parts.containsKey(part)) continue;
@@ -243,7 +257,13 @@ CastReport _report(
                   .replaceFirst('readback', '硬编回读')
                   .replaceFirst('software', '软编');
               info.remove('mft');
+              // A rejected encoder may have been waiting for its first frame.
+              // It is already stopped by the time another profile starts.
+              pending.remove('h264');
+              pending.remove('aac');
+              detailedFailure = false;
             }
+            if (api == 'mft') info.remove('mft');
             if (api == 'ids' &&
                 RegExp(r'^[0-9A-F]{4}:[0-9A-F]{4}$').hasMatch(value))
               info[api] = value;
@@ -271,6 +291,19 @@ CastReport _report(
           }
           if (!const {'fail', 'exception', 'hr', 'wsa', 'win32'}
               .contains(status)) continue;
+          pending.remove(part);
+          if (part == 'worker' && api == 'video') pending.remove('h264');
+          if (part == 'worker' && api == 'audio') pending.remove('aac');
+          // Outer tasks report the same failure once more during rollback.
+          // Keep the API and error code from the current attempt.
+          if (detailedFailure &&
+              ((part == 'host' && api == 'start' && status == 'fail') ||
+                  (part == 'worker' &&
+                      (api == 'video' || api == 'audio') &&
+                      status == 'fail') ||
+                  (api == 'thread' && status == 'hr'))) {
+            continue;
+          }
           final code =
               RegExp(r'^0x[0-9A-F]{8}$').hasMatch(value) ? value : '未知';
           final kind = switch (status) {
@@ -280,7 +313,11 @@ CastReport _report(
             'win32' => 'Win32 $code',
             _ => '返回失败（代码未知）',
           };
-          final failure = '$name · $kind';
+          final profile = info['profile'];
+          final failure = profile == null
+              ? '$name · $kind'
+              : '$name · $kind（$profile）';
+          detailedFailure = true;
           first ??= failure;
           last = failure;
         }
