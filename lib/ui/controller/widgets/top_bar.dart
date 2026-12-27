@@ -148,7 +148,7 @@ class _TopBar extends StatelessWidget {
             onPressed: onSettings,
           ),
           const SizedBox(width: 15),
-          if (!Platform.isAndroid) ...[
+          if (!Platform.isAndroid && !Platform.isIOS) ...[
             _TopIconButton(
               icon: controllerFullscreen
                   ? Icons.fullscreen_exit

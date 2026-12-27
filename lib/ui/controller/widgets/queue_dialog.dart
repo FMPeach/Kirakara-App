@@ -49,7 +49,7 @@ class _QueueDialogState extends State<_QueueDialog> {
   Widget build(BuildContext context) {
     return _KiraDialog(
       title: '点歌列表',
-      width: 680,
+      width: Platform.isIOS ? 740 : 680,
       child: SizedBox(
         height: 420,
         child: Column(
@@ -158,13 +158,18 @@ class _QueueDialogState extends State<_QueueDialog> {
       itemBuilder: (context, index) {
         final item = items[index];
         final progress = _services.assetCache.progressForSong(item.song);
-        final failed =
-            _services.queueService.isFailed(item.id) || progress.hasFailed;
+        final failure = _services.queueService.failureFor(item.id);
+        final failed = failure != null || progress.hasFailed;
+        final detail = Platform.isIOS && failed
+            ? (failure ?? progress.errorMessage)
+                ?.replaceAll(RegExp(r'https?://\S+'), '媒体服务器')
+            : null;
         return _QueueItemRow(
           key: ValueKey(item.id),
           index: index + 1,
           song: item.song,
-          subtitle: '${item.song.artist?.name ?? '未知'} · ${item.song.category}',
+          subtitle: detail ??
+              '${item.song.artist?.name ?? '未知'} · ${item.song.category}',
           isCurrent: false,
           progress: progress,
           slotProgress: widget.controller._slotProgressForSong(

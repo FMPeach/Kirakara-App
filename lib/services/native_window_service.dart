@@ -28,7 +28,7 @@ class NativeWindowService {
   }
 
   Future<List<Map<String, Object?>>> getDisplays() async {
-    if (!Platform.isWindows && !Platform.isMacOS) return const [];
+    if (!Platform.isWindows && !Platform.isMacOS && !Platform.isIOS) return const [];
     final raw = await channel.invokeMethod<List<Object?>>('getDisplays');
     if (raw == null) return const [];
     return raw

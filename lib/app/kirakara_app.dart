@@ -180,9 +180,10 @@ class _KirakaraAppState extends State<KirakaraApp> {
     unawaited(_syncCatalog());
   }
 
-  Future<void> _syncCatalog() async {
+  Future<void> _syncCatalog({int attempt = 0}) async {
     try {
       final manifest = await _catalogClient.fetchManifest();
+      if (!mounted) return;
       _localDb.replaceAll(manifest);
       searchService.labelMaps = manifest.labelMaps;
       searchService.invalidateCache();
@@ -193,6 +194,12 @@ class _KirakaraAppState extends State<KirakaraApp> {
       }
     } catch (e) {
       debugPrint('Catalog sync failed; keeping the local catalog index: $e');
+      const delays = [Duration(seconds: 3), Duration(seconds: 10)];
+      if (Platform.isIOS && mounted && e is CatalogEndpointUnavailableException &&
+          attempt < delays.length && searchService.featuredSongs.isEmpty) {
+        await Future<void>.delayed(delays[attempt]);
+        if (mounted) await _syncCatalog(attempt: attempt + 1);
+      }
     }
   }
 
@@ -268,7 +275,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
       title: 'Kira Karaoke',
       theme: buildKirakaraTheme(),
       builder: !Platform.isAndroid
-          ? null
+          ? (Platform.isIOS ? KiraDesignCanvas.fitNavigator : null)
           : (context, navigator) => KiraDesignCanvas.fitNavigator(
                 context,
                 CastPicture(

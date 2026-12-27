@@ -10,7 +10,7 @@ import 'services/settings_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final exeDir = Platform.isMacOS || Platform.isAndroid
+  final exeDir = Platform.isMacOS || Platform.isIOS || Platform.isAndroid
       ? (await getApplicationSupportDirectory()).path
       : p.dirname(Platform.resolvedExecutable);
   // 便携版：数据库与设置统一放到 exe 旁 settings/ 目录。

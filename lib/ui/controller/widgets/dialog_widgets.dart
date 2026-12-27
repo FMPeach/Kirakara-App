@@ -49,7 +49,10 @@ class _KiraDialog extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 18),
-              child,
+              if (Platform.isIOS)
+                Flexible(child: SingleChildScrollView(child: child))
+              else
+                child,
             ],
           ),
         ),
@@ -103,6 +106,7 @@ class _QueueItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showFailureDetail = Platform.isIOS && failed;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -158,11 +162,11 @@ class _QueueItemRow extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   subtitle,
-                  maxLines: 1,
+                  maxLines: showFailureDetail ? 3 : 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: KiraColors.muted,
-                    fontSize: 12,
+                  style: TextStyle(
+                    color: showFailureDetail ? KiraColors.red : KiraColors.muted,
+                    fontSize: showFailureDetail ? 14 : 12,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -291,11 +295,11 @@ class _DownloadStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (failed) {
-      return const SizedBox(
+      return SizedBox(
         width: 112,
         child: Text(
-          '下载失败',
-          style: TextStyle(
+          Platform.isIOS ? '播放失败' : '下载失败',
+          style: const TextStyle(
             color: KiraColors.red,
             fontSize: 12,
             fontWeight: FontWeight.w900,
@@ -404,30 +408,30 @@ class _QueueRetryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: '重试下载',
+      message: Platform.isIOS ? '重试播放' : '重试下载',
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(KiraRadii.md),
           child: Container(
-            height: 38,
+            height: Platform.isIOS ? 48 : 38,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: KiraColors.surface2,
               borderRadius: BorderRadius.circular(KiraRadii.md),
               border: Border.all(color: KiraColors.lineStrong),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.refresh, size: 18, color: KiraColors.cream),
-                SizedBox(width: 6),
+                const Icon(Icons.refresh, size: 18, color: KiraColors.cream),
+                const SizedBox(width: 6),
                 Text(
                   '重试',
                   style: TextStyle(
                     color: KiraColors.cream,
-                    fontSize: 13,
+                    fontSize: Platform.isIOS ? 16 : 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

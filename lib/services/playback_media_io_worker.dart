@@ -859,7 +859,9 @@ class _MediaIoWorkerRuntime {
 
   String _contentTypeFor(String url) {
     final path = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
-    if (Platform.isMacOS && path.endsWith('.m4s')) return 'video/mp4';
+    if ((Platform.isMacOS || Platform.isIOS) && path.endsWith('.m4s')) {
+      return 'video/mp4';
+    }
     if (path.endsWith('.mp4')) return 'video/mp4';
     if (path.endsWith('.m4v')) return 'video/x-m4v';
     if (path.endsWith('.webm')) return 'video/webm';

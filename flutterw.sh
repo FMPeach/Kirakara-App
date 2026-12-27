@@ -48,6 +48,9 @@ export PATH="$sdk/bin:$PATH"
 if [[ -n ${KIRAKARA_SHOW_HOST_DYLIB:-} ]]; then
   export FLUTTER_XCODE_KIRAKARA_SHOW_HOST_DYLIB="$KIRAKARA_SHOW_HOST_DYLIB"
 fi
+if [[ -n "${KIRAKARA_SHOW_ROOT:-}" ]]; then
+  export FLUTTER_XCODE_KIRAKARA_SHOW_ROOT="$KIRAKARA_SHOW_ROOT"
+fi
 if [[ ${1:-} == build && ${2:-} == macos ]]; then
   "$flutter" precache --macos
   set -- "$@" --build-name="$build_name" --build-number="$build_number"

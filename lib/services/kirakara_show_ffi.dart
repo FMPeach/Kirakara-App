@@ -651,12 +651,11 @@ class KirakaraShowFFI {
   int get castStreamPort => _getCastStreamPort?.call(_handle) ?? 0;
   void stopCastStream() => _stopCastStream?.call(_handle);
 
-  static String _resourcePath(String name, String? executablePath) =>
-      File(executablePath ?? Platform.resolvedExecutable)
-          .parent
-          .uri
-          .resolve(Platform.isMacOS ? '../Resources/$name' : 'data/$name')
-          .toFilePath();
+  static String _resourcePath(String name, String? executablePath) {
+    final root = File(executablePath ?? Platform.resolvedExecutable).parent.uri;
+    if (Platform.isIOS) return root.resolve(name).toFilePath();
+    return root.resolve(Platform.isMacOS ? '../Resources/$name' : 'data/$name').toFilePath();
+  }
 
   static String fontDirectoryPath({String? executablePath}) =>
       _resourcePath('fonts', executablePath);
@@ -734,6 +733,9 @@ class KirakaraShowFFI {
   }
 
   static String _defaultDllPath() {
+    if (Platform.isIOS) {
+      return _resourcePath('Frameworks/KirakaraShow.framework/KirakaraShow', null);
+    }
     if (Platform.isMacOS) {
       return File(Platform.resolvedExecutable)
           .parent

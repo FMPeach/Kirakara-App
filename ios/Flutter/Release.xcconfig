@@ -1,0 +1,3 @@
+#include "Generated.xcconfig"
+KIRAKARA_IOS_BUNDLE_ID = com.kirakara.kirakaraApp
+#include? "Local.xcconfig"

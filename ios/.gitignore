@@ -1,0 +1,11 @@
+Flutter/ephemeral/
+Flutter/Generated.xcconfig
+Flutter/flutter_export_environment.sh
+Runner/GeneratedPluginRegistrant.*
+**/xcuserdata/
+**/xcshareddata/IDEWorkspaceChecks.plist
+**/xcshareddata/WorkspaceSettings.xcsettings
+Pods/
+.symlinks/
+Flutter/Local.xcconfig
+Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/

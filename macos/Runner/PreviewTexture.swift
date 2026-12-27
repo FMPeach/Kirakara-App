@@ -1,6 +1,10 @@
 import CoreVideo
 import Darwin
+#if os(iOS)
+import Flutter
+#else
 import FlutterMacOS
+#endif
 import Foundation
 
 typealias ShowHostCopyPreviewFn = @convention(c) (UnsafeMutableRawPointer?) -> Unmanaged<CVPixelBuffer>?
@@ -23,6 +27,9 @@ final class ShowHostLibrary {
     }
 
     if libraryHandle == nil {
+      #if os(iOS)
+      let candidatePaths = ["@executable_path/Frameworks/KirakaraShow.framework/KirakaraShow"]
+      #else
       var candidatePaths: [String] = []
       if let frameworksURL = Bundle.main.privateFrameworksURL {
         candidatePaths.append(frameworksURL.appendingPathComponent("libshow_host.dylib").path)
@@ -35,6 +42,7 @@ final class ShowHostLibrary {
       candidatePaths.append("@rpath/libshow_host.dylib")
       candidatePaths.append("libshow_host.dylib")
 
+      #endif
       for path in candidatePaths {
         if let opened = dlopen(path, RTLD_NOW | RTLD_LOCAL) {
           libraryHandle = opened

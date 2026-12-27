@@ -868,7 +868,7 @@ class PlaybackAssetCache extends ChangeNotifier {
   String _localPathFor(MediaAsset asset) {
     var ext = p.extension(asset.uri.path);
     if (ext.isEmpty) ext = '.bin';
-    if (Platform.isMacOS && ext.toLowerCase() == '.m4s') {
+    if ((Platform.isMacOS || Platform.isIOS) && ext.toLowerCase() == '.m4s') {
       ext = _isAudio(asset.type) ? '.m4a' : '.mp4';
     }
     final safeId = asset.id.replaceAll(RegExp(r'[^a-zA-Z0-9_.-]+'), '_');
@@ -1762,7 +1762,7 @@ class PlaybackAssetCache extends ChangeNotifier {
 
   String _contentTypeFor(String path) {
     switch (p.extension(path).toLowerCase()) {
-      case '.m4s' when Platform.isMacOS:
+      case '.m4s' when Platform.isMacOS || Platform.isIOS:
       case '.mp4':
         return 'video/mp4';
       case '.m4v':

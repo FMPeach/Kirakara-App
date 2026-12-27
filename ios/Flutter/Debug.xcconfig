@@ -1,0 +1,4 @@
+#include "Generated.xcconfig"
+ARCHS[sdk=iphonesimulator*] = arm64
+KIRAKARA_IOS_BUNDLE_ID = com.kirakara.kirakaraApp
+#include? "Local.xcconfig"

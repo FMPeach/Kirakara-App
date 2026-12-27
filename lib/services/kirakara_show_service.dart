@@ -785,7 +785,7 @@ class KirakaraShowService extends ChangeNotifier {
       }
       var loaded = path.isNotEmpty && await loadVideo(path);
       if (!loaded &&
-          (Platform.isMacOS || Platform.isAndroid) &&
+          (Platform.isMacOS || Platform.isIOS || Platform.isAndroid) &&
           _isHttpPath(videoPath) &&
           generation == _prepareGeneration &&
           _started &&

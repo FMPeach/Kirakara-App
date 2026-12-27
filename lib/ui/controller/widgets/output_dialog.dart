@@ -101,6 +101,10 @@ class _OutputDialogState extends State<_OutputDialog> {
                       children: [
                         if (widget.displayManager.supportsIndependentStage) ...[
                           _OutputModeSection(
+                            onConnect: Platform.isIOS &&
+                                    !widget.displayManager.hasPhysicalStageDisplay
+                                ? () => _run(_refreshDisplays)
+                                : null,
                             icon: Icons.connected_tv_outlined,
                             title: '双屏异显',
                             active: dualActive,
@@ -118,6 +122,7 @@ class _OutputDialogState extends State<_OutputDialog> {
                         _OutputModeSection(
                           icon: Icons.cast,
                           title: '无线投屏',
+                          subtitle: Platform.isIOS ? 'DLNA' : null,
                           active: castActive,
                           enabled: !_busy,
                           onChanged: (value) => _run(
@@ -347,8 +352,10 @@ class _ManualDlnaRendererDialogState extends State<_ManualDlnaRendererDialog> {
 
 class _OutputModeSection extends StatelessWidget {
   const _OutputModeSection({
+    this.onConnect,
     required this.icon,
     required this.title,
+    this.subtitle,
     required this.active,
     required this.enabled,
     required this.onChanged,
@@ -357,13 +364,52 @@ class _OutputModeSection extends StatelessWidget {
 
   final IconData icon;
   final String title;
+  final String? subtitle;
   final bool active;
   final bool enabled;
   final ValueChanged<bool> onChanged;
+  final VoidCallback? onConnect;
   final Widget? detail;
 
   @override
   Widget build(BuildContext context) {
+    if (onConnect != null && !active) {
+      return ExpansionTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: const Text('连接外接显示器或 AirPlay'),
+        onExpansionChanged: (open) {
+          if (open) onConnect!();
+        },
+        children: [
+          detail ??
+              _OutputDetail(
+                title: '检测外屏',
+                refreshing: false,
+                onRefresh: onConnect,
+                children: const [
+                  Text('接入显示器，或从 iPad 右上角下滑，在控制中心的「屏幕镜像」中选择电视。连接后返回这里选择观众屏幕。'),
+                ],
+              ),
+        ],
+      );
+    }
+    if (Platform.isIOS) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            title: Text(title),
+            subtitle: subtitle == null ? null : Text(subtitle!),
+            secondary: Icon(icon),
+            value: active,
+            activeTrackColor: KiraColors.red,
+            onChanged: enabled ? onChanged : null,
+          ),
+          if (detail != null) detail!,
+        ],
+      );
+    }
     return ColoredBox(
       color: active ? const Color(0x0ad9463e) : Colors.transparent,
       child: Column(
