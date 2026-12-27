@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'dlna/dlna_control_point.dart';
+import 'cast_diagnostics.dart';
 import 'dlna/dlna_device.dart';
 import 'dlna/dlna_discovery_service.dart';
 import 'kirakara_show_service.dart';
@@ -57,6 +58,8 @@ class CastService extends ChangeNotifier {
   int _receiverPollFailures = 0;
   int _receiverStoppedPolls = 0;
   bool _receiverSupportsPolling = true;
+  CastDiagnostics? diagnostics;
+  CastOperation? _liveTrace;
 
   Future<void> _multicast(bool enabled) async {
     if (!Platform.isAndroid) return;
@@ -111,6 +114,8 @@ class CastService extends ChangeNotifier {
 
   Future<void> refreshDevices() async {
     if (!_isEnabled || _isDiscovering) return;
+    final trace = diagnostics?.begin('search');
+    final session = _sessionGeneration;
     final generation = ++_discoveryGeneration;
     _isDiscovering = true;
     _lastError = null;
@@ -157,9 +162,12 @@ class CastService extends ChangeNotifier {
         ssdpDevices
           ..clear()
           ..addAll(discovered);
-      } catch (error) {
+      } catch (error, stack) {
         errors.add(error);
-        debugPrint('DLNA SSDP discovery failed: $error');
+        if (generation == _discoveryGeneration &&
+            session == _sessionGeneration) {
+          trace?.fail(error, stack);
+        }
       }
     }
 
@@ -174,10 +182,16 @@ class CastService extends ChangeNotifier {
         ...ssdpDevices,
         ..._manualDevices,
       ]);
-      if (errors.isNotEmpty) {
+      if (errors.isNotEmpty && session == _sessionGeneration) {
         _lastError = errors.map((error) => error.toString()).join('\n');
       }
+    } catch (error, stack) {
+      if (generation == _discoveryGeneration && session == _sessionGeneration) {
+        trace?.fail(error, stack);
+      }
+      if (trace == null) rethrow;
     } finally {
+      trace?.close();
       if (_isEnabled && generation == _discoveryGeneration) {
         if (Platform.isAndroid) unawaited(_multicast(false));
         _isDiscovering = false;
@@ -187,6 +201,7 @@ class CastService extends ChangeNotifier {
   }
 
   Future<DlnaDevice> addManualRenderer(String address) async {
+    final trace = diagnostics?.begin('manual');
     _isEnabled = true;
     _lastError = null;
     notifyListeners();
@@ -202,41 +217,51 @@ class CastService extends ChangeNotifier {
       ]);
       notifyListeners();
       return device;
-    } catch (error) {
+    } catch (error, stack) {
+      trace?.fail(error, stack);
       _lastError = error.toString();
       notifyListeners();
       rethrow;
+    } finally {
+      trace?.close();
     }
   }
 
   Future<void> connectToDevice(
     DlnaDevice device,
-    KirakaraShowService showService,
-  ) async {
+    KirakaraShowService showService, {
+    Future<void> Function()? closeStage,
+  }) async {
     if (_state == CastState.searching) return;
-    if (_activeDevice?.id == device.id && isCasting) {
-      await stopCast(showService: showService);
-      return;
-    }
-
-    _isEnabled = true;
-    final stopped = _sessionGeneration + 1;
-    await stopCast(showService: showService);
-    if (stopped != _sessionGeneration) return;
-    final generation = ++_sessionGeneration;
-    _activeDevice = device;
-    _targetName = device.friendlyName;
-    _mpegTsUrl = null;
-    _lastError = null;
-    _state = CastState.searching;
-    notifyListeners();
-
+    final trace = diagnostics?.begin('connect');
+    var generation = _sessionGeneration;
+    var starting = false;
     try {
+      if (closeStage != null) {
+        trace?.step('stage');
+        await closeStage();
+        if (generation != _sessionGeneration) return;
+      }
+      final disconnect = _activeDevice?.id == device.id && isCasting;
+      _isEnabled = true;
+      trace?.step('stopOld');
+      generation++;
+      await _stopCast(showService, trace);
+      if (generation != _sessionGeneration || disconnect) return;
+      generation = ++_sessionGeneration;
+      _activeDevice = device;
+      _targetName = device.friendlyName;
+      _mpegTsUrl = null;
+      _lastError = null;
+      _state = CastState.searching;
+      starting = true;
+      notifyListeners();
       final startWatch = Stopwatch()..start();
       _activeShowService = showService;
       final streamUri = await _startNativeStream(
         showService,
         localAddress: device.localAddress,
+        trace: trace,
       );
       if (generation != _sessionGeneration) return;
       debugPrint('[cast-timing] startCastStream '
@@ -244,20 +269,30 @@ class CastService extends ChangeNotifier {
       _mpegTsUrl = streamUri.toString();
 
       startWatch.reset();
-      await _controlPoint.setTransportUriAndPlay(
-        device,
-        streamUri,
-        title: 'Kira Karaoke',
-      );
+      Future<void> connect() => _controlPoint.setTransportUriAndPlay(
+            device,
+            streamUri,
+            title: 'Kira Karaoke',
+          );
+      trace?.step('uri');
+      await (trace?.track(connect) ?? connect());
       debugPrint('[cast-timing] dlna setTransportUriAndPlay '
           '${startWatch.elapsedMilliseconds}ms');
       if (generation != _sessionGeneration) return;
       _state = CastState.casting;
+      trace?.step('live');
+      _liveTrace = trace;
       _startReceiverMonitor(device, generation);
       notifyListeners();
-    } catch (error) {
+    } catch (error, stack) {
       if (generation != _sessionGeneration) return;
-      _stopNativeStream(showService);
+      trace?.fail(error, stack);
+      if (!starting) rethrow;
+      try {
+        _stopNativeStream(showService);
+      } catch (_) {
+        // Keep the startup exception and its original stack.
+      }
       _activeShowService = null;
       _activeDevice = null;
       _targetName = null;
@@ -266,6 +301,8 @@ class CastService extends ChangeNotifier {
       _lastError = error.toString();
       notifyListeners();
       rethrow;
+    } finally {
+      if (trace != _liveTrace) trace?.close();
     }
   }
 
@@ -311,6 +348,19 @@ class CastService extends ChangeNotifier {
   }
 
   Future<void> stopCast({KirakaraShowService? showService}) async {
+    final trace = diagnostics?.begin('stop');
+    try {
+      await _stopCast(showService, trace);
+    } catch (error, stack) {
+      trace?.fail(error, stack);
+      rethrow;
+    } finally {
+      trace?.close();
+    }
+  }
+
+  Future<void> _stopCast(
+      KirakaraShowService? showService, CastOperation? trace) async {
     final generation = ++_sessionGeneration;
     _cancelReceiverMonitor();
     final stopWatch = Stopwatch()..start();
@@ -328,7 +378,12 @@ class CastService extends ChangeNotifier {
     }
     if (releasing != null) await releasing;
     if (generation != _sessionGeneration) return;
-    if (!Platform.isAndroid) service?.stopCastStream();
+    if (!Platform.isAndroid) {
+      if (trace != null) service?.setCastOperation(trace.id);
+      service?.stopCastStream();
+    }
+    _liveTrace?.close();
+    _liveTrace = null;
     debugPrint('[cast-timing] stopCast ${stopWatch.elapsedMilliseconds}ms');
     _activeShowService = null;
     _activeDevice = null;
@@ -360,10 +415,15 @@ class CastService extends ChangeNotifier {
   Future<Uri> _startNativeStream(
     KirakaraShowService showService, {
     required String localAddress,
+    CastOperation? trace,
   }) async {
+    trace?.step('ffi');
+    if (trace != null) showService.setCastOperation(trace.id);
     final started = Platform.isAndroid
         ? await showService.changeAndroidCast(0)
         : showService.startCastStream(0);
+    trace?.step('returned');
+    if (started) trace?.step('port');
     final port = started ? showService.castStreamPort : 0;
     if (!started || port == 0) {
       throw StateError('当前设备无法启动投屏编码或局域网输出服务');
@@ -389,7 +449,8 @@ class CastService extends ChangeNotifier {
         _activeDevice?.id != device.id) {
       return;
     }
-    if (Platform.isAndroid && _activeShowService?.castStreamPort == 0) {
+    if ((Platform.isAndroid || Platform.isWindows) &&
+        _activeShowService?.castStreamPort == 0) {
       _finishRemoteDisconnect(generation, '投屏编码已停止，已恢复本机播放');
       return;
     }
@@ -419,7 +480,7 @@ class CastService extends ChangeNotifier {
           error is! HttpException) {
         // Some older renderers can play a URI but reject GetTransportInfo.
         // Disable monitoring instead of tearing down a working stream.
-        if (Platform.isAndroid) {
+        if (Platform.isAndroid || Platform.isWindows) {
           _receiverSupportsPolling = false;
         } else {
           _cancelReceiverMonitor();
@@ -441,7 +502,16 @@ class CastService extends ChangeNotifier {
     if (generation != _sessionGeneration) return;
     _sessionGeneration++;
     _cancelReceiverMonitor();
-    _stopNativeStream(_activeShowService);
+    final trace = _liveTrace;
+    _liveTrace = null;
+    try {
+      if (trace != null) trace.fail(StateError(message), StackTrace.current);
+      _stopNativeStream(_activeShowService);
+    } catch (error, stack) {
+      debugPrintStack(stackTrace: stack);
+    } finally {
+      trace?.close();
+    }
     _activeShowService = null;
     _activeDevice = null;
     _targetName = null;
@@ -466,7 +536,11 @@ class CastService extends ChangeNotifier {
     _cancelDiscovery();
     _sessionGeneration++;
     _cancelReceiverMonitor();
-    _stopNativeStream(_activeShowService);
+    try {
+      _stopNativeStream(_activeShowService);
+    } finally {
+      diagnostics?.close();
+    }
     _activeShowService = null;
     super.dispose();
   }

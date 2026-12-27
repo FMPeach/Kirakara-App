@@ -15,6 +15,7 @@ import '../services/bilibili_account_service.dart';
 import '../services/bilibili_resolver.dart';
 import '../services/audience_overlay_service.dart';
 import '../services/cast_service.dart';
+import '../services/cast_diagnostics.dart';
 import '../services/display_manager.dart';
 import '../services/kirakara_show_ffi.dart';
 import '../services/kirakara_show_service.dart';
@@ -152,6 +153,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
     )..start(engine: widget.androidShow);
     displayManager = DisplayManager(supportsIndependentStage: !Platform.isAndroid);
     castService = CastService();
+    if (Platform.isWindows) castService.diagnostics = CastDiagnostics();
     lanServer = LanServer(
       queueService: queueService,
       searchService: searchService,

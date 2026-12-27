@@ -660,6 +660,8 @@ class KirakaraShowService extends ChangeNotifier {
     );
   }
 
+  void setCastOperation(int id) => _ffi?.setCastOperation(id);
+
   bool startCastStream(int port) {
     return _ffi?.startCastStream(port) ?? false;
   }

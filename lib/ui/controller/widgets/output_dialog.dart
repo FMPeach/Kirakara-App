@@ -34,8 +34,12 @@ class _OutputDialogState extends State<_OutputDialog> {
       await action();
     } catch (error) {
       if (!mounted) return;
+      final diagnostics = widget.castService.diagnostics;
+      if (identical(diagnostics?.lastFailure?.$1, error)) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('显示输出操作失败：$error')),
+        SnackBar(
+            content:
+                Text(diagnostics == null ? '显示输出操作失败：$error' : '显示输出操作失败')),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -62,7 +66,10 @@ class _OutputDialogState extends State<_OutputDialog> {
       final device = await widget.castService.addManualRenderer(value);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已添加 DLNA 设备：${device.friendlyName}')),
+        SnackBar(
+            content: Text(widget.castService.diagnostics == null
+                ? '已添加 DLNA 设备：${device.friendlyName}'
+                : '已添加 DLNA 设备')),
       );
     });
   }
@@ -252,7 +259,8 @@ class _OutputDialogState extends State<_OutputDialog> {
             ],
           ),
         ),
-        if (widget.castService.lastError != null)
+        if (widget.castService.diagnostics == null &&
+            widget.castService.lastError != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
             child: Text(
@@ -381,9 +389,8 @@ class _OutputModeSection extends StatelessWidget {
                     height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: active
-                          ? KiraColors.accentSoft
-                          : KiraColors.surface2,
+                      color:
+                          active ? KiraColors.accentSoft : KiraColors.surface2,
                       borderRadius: BorderRadius.circular(KiraRadii.md),
                       border: Border.all(
                         color: active

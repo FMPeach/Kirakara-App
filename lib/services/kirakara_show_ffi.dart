@@ -642,6 +642,16 @@ class KirakaraShowFFI {
   bool get isBuffering => _isBuffering?.call(_handle) ?? false;
   bool get playbackFailed => _playbackFailed?.call(_handle) ?? false;
 
+  void setCastOperation(int id) {
+    if (!Platform.isWindows) return;
+    try {
+      _dylib.lookupFunction<Void Function(ShowHostHandle, Uint64),
+          void Function(ShowHostHandle, int)>('show_host_set_cast_operation')(_handle, id);
+    } on ArgumentError {
+      // Older hosts still support the App-side journal.
+    }
+  }
+
   bool startCastStream(int port) =>
       _startCastStream?.call(_handle, port) ?? false;
   Future<bool> startAndroidCast(int port) =>

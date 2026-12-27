@@ -6,7 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart'
     show Ticker, TickerCallback, TickerProvider;
-import 'package:flutter/services.dart' show SystemNavigator;
+import 'package:flutter/services.dart'
+    show SystemNavigator, Clipboard, ClipboardData;
 
 import '../../domain/announcement_text.dart';
 import '../../domain/media_asset.dart';
@@ -17,6 +18,8 @@ import '../../domain/song.dart';
 import '../../engine/stage_renderer.dart';
 import '../../services/bilibili_account_service.dart';
 import '../../services/cast_service.dart';
+import '../../services/app_info_service.dart';
+import '../../services/cast_diagnostics.dart';
 import '../../services/dlna/dlna_device.dart';
 import '../../services/display_manager.dart';
 import '../../services/kirakara_show_service.dart';
@@ -96,6 +99,18 @@ class _ControllerScreenState extends State<ControllerScreen> {
   @override
   void initState() {
     super.initState();
+    final diagnostics = widget.castService.diagnostics;
+    if (diagnostics != null) {
+      diagnostics.onReport = _showCastReport;
+      final previous = diagnostics.recover();
+      unawaited(const AppInfoService().version().then<void>(
+          (version) => diagnostics.version = version,
+          onError: (_) {}));
+      if (previous != null) {
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _showCastReport(previous));
+      }
+    }
     _startLanServer();
     _loadControllerFullscreenState();
     if (Platform.isAndroid) {
@@ -561,6 +576,29 @@ class _ControllerScreenState extends State<ControllerScreen> {
     setState(() => _controllerFullscreen = ok ? next : _controllerFullscreen);
   }
 
+  void _showCastReport(CastReport report) {
+    if (!mounted) return;
+    unawaited(_showControllerDialog<void>(
+        builder: (context) => AlertDialog(
+              backgroundColor: KiraColors.surface,
+              title: Text(report.title,
+                  style: const TextStyle(color: KiraColors.cream)),
+              content: SingleChildScrollView(
+                  child: SelectableText(report.details,
+                      style: const TextStyle(
+                          color: KiraColors.text, fontSize: 15, height: 1.55))),
+              actions: [
+                TextButton(
+                    onPressed: () => Clipboard.setData(ClipboardData(
+                        text: '${report.title}\n${report.details}')),
+                    child: const Text('复制诊断')),
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('关闭')),
+              ],
+            )));
+  }
+
   void _showCastDialog() {
     _showControllerDialog<void>(
       builder: (context) => _OutputDialog(
@@ -595,10 +633,27 @@ class _ControllerScreenState extends State<ControllerScreen> {
       );
       return;
     }
-    if (_hasStageOutput) await _closeStageOutput();
-    // Discovery remains active for 40 seconds, but enabling wireless output
-    // must not keep the whole output dialog in its short-operation busy state.
-    unawaited(widget.castService.enableCastMode());
+    final trace = widget.castService.diagnostics?.begin('switch');
+    try {
+      if (_hasStageOutput) {
+        trace?.step('stage');
+        await _closeStageOutput();
+      }
+      // Discovery outlives the switch operation and owns its own journal.
+      unawaited(widget.castService
+          .enableCastMode()
+          .catchError((Object error, StackTrace stack) {
+        final search = widget.castService.diagnostics?.begin('search');
+        search?.fail(error, stack);
+        search?.close();
+        if (search == null) debugPrintStack(stackTrace: stack);
+      }));
+    } catch (error, stack) {
+      trace?.fail(error, stack);
+      if (trace == null) rethrow;
+    } finally {
+      trace?.close();
+    }
   }
 
   Future<void> _selectStageDisplay(DisplayInfo display) async {
@@ -609,10 +664,10 @@ class _ControllerScreenState extends State<ControllerScreen> {
   }
 
   Future<void> _toggleCastDevice(DlnaDevice device) async {
-    if (_hasStageOutput) await _closeStageOutput();
     await widget.castService.connectToDevice(
       device,
       widget.kirakaraShowService,
+      closeStage: _hasStageOutput ? _closeStageOutput : null,
     );
   }
 
