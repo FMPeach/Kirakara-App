@@ -2,12 +2,16 @@ part of '../../screens/controller_screen.dart';
 
 class _LeftPane extends StatelessWidget {
   const _LeftPane({
+    required this.previewKey,
+    required this.onExpand,
     required this.playbackService,
     required this.castService,
     required this.stageRenderer,
     required this.previewInfo,
   });
 
+  final GlobalKey previewKey;
+  final VoidCallback? onExpand;
   final PlaybackService playbackService;
   final CastService castService;
   final StageRenderer stageRenderer;
@@ -54,9 +58,15 @@ class _LeftPane extends StatelessWidget {
                             ],
                           )
                         : StagePreviewHost(
+                            key: previewKey,
                             playbackService: playbackService,
                             stageRenderer: stageRenderer,
                             overlays: [
+                              if (onExpand != null)
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onDoubleTap: onExpand,
+                                ),
                               if (!state.isPlaying)
                                 Center(
                                   child: FilledButton(
@@ -79,6 +89,27 @@ class _LeftPane extends StatelessWidget {
                                   ),
                                 ),
                               previewInfo,
+                              if (onExpand != null)
+                                Positioned(
+                                  right: 16,
+                                  bottom: 16,
+                                  child: IconButton.filled(
+                                    tooltip: '全屏预览  F',
+                                    icon: const Icon(Icons.fullscreen),
+                                    iconSize: 38,
+                                    style: IconButton.styleFrom(
+                                      minimumSize: Platform.isIOS
+                                          ? const Size.square(84)
+                                          : null,
+                                      backgroundColor: Colors.black45,
+                                      foregroundColor: Colors.white,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    onPressed: onExpand,
+                                  ),
+                                ),
                             ],
                           ),
                   ),

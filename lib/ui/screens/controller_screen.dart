@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart'
     show Ticker, TickerCallback, TickerProvider;
-import 'package:flutter/services.dart' show SystemNavigator;
+import 'package:flutter/services.dart';
 
 import '../../domain/announcement_text.dart';
 import '../../domain/media_asset.dart';
@@ -40,6 +40,7 @@ import '../widgets/kira_design_canvas.dart';
 import '../widgets/ktv_button.dart';
 import 'browse_screen.dart';
 import '../stage/stage_preview_host.dart';
+import '../stage/fullscreen_preview.dart';
 import '../stage/preview_info_overlay.dart';
 
 part '../controller/widgets/top_bar.dart';
@@ -92,12 +93,24 @@ class _ControllerScreenState extends State<ControllerScreen> {
   String _browseInitialQuery = '';
   int _browseSerial = 0;
   bool _controllerFullscreen = false;
+  final _previewKey = GlobalKey();
+  final _controllerFocus = FocusNode();
+  bool _previewFullscreen = false;
+  bool _restoreWindow = false;
+  Future<void> _windowTransition = Future.value();
+
+  bool get _canExpand =>
+      widget.displayManager.mode == DisplayMode.singleScreen &&
+      !widget.castService.isEnabled &&
+      widget.castService.state == CastState.idle;
 
   @override
   void initState() {
     super.initState();
     _startLanServer();
     _loadControllerFullscreenState();
+    widget.displayManager.addListener(_checkPreviewOutput);
+    widget.castService.addListener(_checkPreviewOutput);
     if (Platform.isAndroid) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -105,6 +118,69 @@ class _ControllerScreenState extends State<ControllerScreen> {
         }
       });
     }
+  }
+
+  @override
+  void dispose() {
+    widget.displayManager.removeListener(_checkPreviewOutput);
+    widget.castService.removeListener(_checkPreviewOutput);
+    _controllerFocus.dispose();
+    super.dispose();
+  }
+
+  void _checkPreviewOutput() {
+    if (_previewFullscreen && !_canExpand) _togglePreview();
+  }
+
+  void _togglePreview() {
+    if (!_previewFullscreen && (!_canExpand || _browseMode != null)) return;
+    setState(() => _previewFullscreen = !_previewFullscreen);
+    if (!_previewFullscreen && ModalRoute.of(context)?.isCurrent == true) {
+      _controllerFocus.requestFocus();
+    }
+    if (Platform.isWindows || Platform.isMacOS) {
+      _windowTransition = _windowTransition.then((_) => _syncPreviewWindow());
+    }
+  }
+
+  Future<void> _syncPreviewWindow() async {
+    if (!mounted) return;
+    try {
+      if (_previewFullscreen && !_restoreWindow) {
+        final wasFullscreen =
+            await _nativeWindowService.isControllerFullscreen();
+        if (!mounted || !_previewFullscreen) return;
+        _controllerFullscreen = wasFullscreen;
+        if (!wasFullscreen) {
+          _restoreWindow =
+              await _nativeWindowService.setControllerFullscreen(true);
+        }
+      } else if (!_previewFullscreen && _restoreWindow) {
+        _restoreWindow = false;
+        final restored =
+            await _nativeWindowService.setControllerFullscreen(false);
+        if (!restored && mounted) await _loadControllerFullscreenState();
+      }
+    } on PlatformException catch (error) {
+      debugPrint('Preview window transition failed: $error');
+    }
+  }
+
+  KeyEventResult _handlePreviewKey(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (_browseMode != null ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    if ((event.logicalKey == LogicalKeyboardKey.keyF && _canExpand) ||
+        (event.logicalKey == LogicalKeyboardKey.escape && _previewFullscreen)) {
+      if (event is KeyDownEvent) _togglePreview();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   Future<bool> _explainWifiName() async {
@@ -152,6 +228,49 @@ class _ControllerScreenState extends State<ControllerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _controllerFocus,
+      autofocus: true,
+      onKeyEvent: _handlePreviewKey,
+      child: _previewFullscreen ? _buildFullscreen() : _buildController(),
+    );
+  }
+
+  Widget _buildFullscreen() {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _togglePreview();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: StagePreviewHost(
+                  key: _previewKey,
+                  playbackService: widget.playbackService,
+                  stageRenderer: widget.stageRenderer,
+                ),
+              ),
+            ),
+            FullscreenPreview(
+              playback: widget.playbackService,
+              time: widget.kirakaraShowService.previewTime,
+              onExit: _togglePreview,
+              onQueue: _showQueueDialog,
+              onQr: _showQrDialog,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildController() {
     return Scaffold(
       body: _controllerBody(
         child: DecoratedBox(
@@ -208,8 +327,11 @@ class _ControllerScreenState extends State<ControllerScreen> {
                                 listenable: Listenable.merge([
                                   widget.playbackService,
                                   widget.castService,
+                                  widget.displayManager,
                                 ]),
                                 builder: (context, _) => _LeftPane(
+                                  previewKey: _previewKey,
+                                  onExpand: _canExpand ? _togglePreview : null,
                                   playbackService: widget.playbackService,
                                   castService: widget.castService,
                                   stageRenderer: widget.stageRenderer,
@@ -554,11 +676,17 @@ class _ControllerScreenState extends State<ControllerScreen> {
     );
   }
 
-  Future<void> _toggleControllerFullscreen() async {
-    final next = !_controllerFullscreen;
-    final ok = await _nativeWindowService.setControllerFullscreen(next);
-    if (!mounted) return;
-    setState(() => _controllerFullscreen = ok ? next : _controllerFullscreen);
+  void _toggleControllerFullscreen() {
+    _windowTransition = _windowTransition.then((_) async {
+      if (!mounted) return;
+      try {
+        final next = !await _nativeWindowService.isControllerFullscreen();
+        final ok = await _nativeWindowService.setControllerFullscreen(next);
+        if (ok && mounted) setState(() => _controllerFullscreen = next);
+      } on PlatformException catch (error) {
+        debugPrint('Controller window transition failed: $error');
+      }
+    });
   }
 
   void _showCastDialog() {

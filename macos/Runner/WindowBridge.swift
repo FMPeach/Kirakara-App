@@ -16,6 +16,8 @@ final class WindowBridge {
   private var screenObserver: NSObjectProtocol?
   private var closeObserver: NSObjectProtocol?
   private var terminateObserver: NSObjectProtocol?
+  private var fullscreenObserver: NSObjectProtocol?
+  private var fullscreenTimeout: DispatchWorkItem?
 
   init(window: NSWindow, flutterViewController: FlutterViewController) {
     self.window = window
@@ -65,6 +67,7 @@ final class WindowBridge {
   }
 
   func shutdown() {
+    clearFullscreenObserver()
     if let observer = screenObserver {
       NotificationCenter.default.removeObserver(observer)
       screenObserver = nil
@@ -192,8 +195,17 @@ final class WindowBridge {
     result(NSNumber(value: Int64(0)))
   }
 
+  private func clearFullscreenObserver() {
+    fullscreenTimeout?.cancel()
+    fullscreenTimeout = nil
+    if let observer = fullscreenObserver {
+      NotificationCenter.default.removeObserver(observer)
+      fullscreenObserver = nil
+    }
+  }
+
   private func handleSetControllerFullscreen(arguments: Any?, result: @escaping FlutterResult) {
-    guard let targetWindow = window else {
+    guard let targetWindow = window, fullscreenObserver == nil else {
       result(false)
       return
     }
@@ -215,8 +227,19 @@ final class WindowBridge {
     if !targetWindow.collectionBehavior.contains(.fullScreenPrimary) {
       targetWindow.collectionBehavior.insert(.fullScreenPrimary)
     }
+    let complete = { [weak self, weak targetWindow] in
+      self?.clearFullscreenObserver()
+      result(targetWindow?.styleMask.contains(.fullScreen) == desiredFullscreen)
+    }
+    fullscreenObserver = NotificationCenter.default.addObserver(
+      forName: desiredFullscreen ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification,
+      object: targetWindow,
+      queue: .main
+    ) { _ in complete() }
+    let timeout = DispatchWorkItem(block: complete)
+    fullscreenTimeout = timeout
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timeout)
     targetWindow.toggleFullScreen(nil)
-    result(true)
   }
 
   private func enumerateDisplays() -> [[String: Any]] {
