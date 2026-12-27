@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
 
 import 'native_window_service.dart';
 
@@ -15,6 +18,7 @@ class DisplayInfo {
     required this.id,
     required this.name,
     required this.isPrimary,
+    this.isMirrored = false,
     required this.left,
     required this.top,
     required this.width,
@@ -24,6 +28,7 @@ class DisplayInfo {
   final String id;
   final String name;
   final bool isPrimary;
+  final bool isMirrored;
   final int left;
   final int top;
   final int width;
@@ -62,6 +67,7 @@ class DisplayInfo {
           ? (isPrimary ? '主控屏' : '显示器 $index')
           : rawName,
       isPrimary: isPrimary,
+      isMirrored: map['isMirrored'] == true,
       left: readInt('left', 0),
       top: readInt('top', 0),
       width: readInt('width', 0),
@@ -84,81 +90,136 @@ class DisplayManager extends ChangeNotifier {
   DisplayMode _mode = DisplayMode.singleScreen;
   bool _stagePreviewVisible = false;
   String? _selectedStageDisplayId;
+  DisplayInfo? _disconnectedStageDisplay;
+  bool _autoOpenOnAttach = true;
 
   // ── 热插拔检测 ─────────────────────────────────────────────────
   Timer? _hotPlugDebounce;
-  bool _hadStageDisplay = false;
+  int _detectionGeneration = 0;
+  bool _listening = false;
 
   /// 第二屏从无到有时触发（热插拔插入后自动开双屏）。
   VoidCallback? onStageDisplayAttached;
 
   List<DisplayInfo> get displays => List.unmodifiable(_displays);
-  List<DisplayInfo> get stageDisplays => List.unmodifiable(
-        _displays.where(
-          (display) => !display.isPrimary && display.isValidStageTarget,
-        ),
-      );
+  List<DisplayInfo> get stageDisplays => List.unmodifiable(_displays.where(
+        (display) =>
+            !display.isPrimary && (Platform.isIOS || !display.isMirrored),
+      ));
+  bool get usesAppleDisplays => Platform.isMacOS || Platform.isIOS;
+  bool get requiresStageSelection =>
+      usesAppleDisplays &&
+      _disconnectedStageDisplay == null &&
+      stageDisplays.length > 1;
   DisplayMode get mode => _mode;
   bool get hasPhysicalStageDisplay => stageDisplays.isNotEmpty;
   bool get stagePreviewVisible => _stagePreviewVisible;
+  DisplayInfo? get disconnectedStageDisplay => _disconnectedStageDisplay;
   DisplayInfo get controllerDisplay => _displays.firstWhere(
         (display) => display.isPrimary,
         orElse: () => _displays.first,
       );
   DisplayInfo? get stageDisplay {
     final candidates = stageDisplays;
-    if (candidates.isEmpty) return null;
-    final selectedId = _selectedStageDisplayId;
-    if (selectedId != null) {
-      for (final display in candidates) {
-        if (display.id == selectedId) return display;
-      }
+    for (final display in candidates) {
+      if (display.id == _selectedStageDisplayId) return display;
     }
-    return candidates.first;
+    return _disconnectedStageDisplay == null ? candidates.firstOrNull : null;
   }
 
   Future<void> detectDisplays() async {
     if (!supportsIndependentStage) return;
-    final nativeDisplays = await _nativeWindowService.getDisplays();
+    final generation = ++_detectionGeneration;
+    final List<Map<String, Object?>> nativeDisplays;
+    try {
+      nativeDisplays = await _nativeWindowService.getDisplays();
+    } on MissingPluginException {
+      return;
+    } on PlatformException catch (error) {
+      debugPrint('Display detection failed: $error');
+      return;
+    }
+    if (generation != _detectionGeneration) return;
+    final previous = stageDisplay;
     final displays = <DisplayInfo>[];
     for (var i = 0; i < nativeDisplays.length; i++) {
-      final display = DisplayInfo.fromNativeMap(nativeDisplays[i], i + 1);
+      final raw = nativeDisplays[i];
+      if (Platform.isIOS &&
+          raw['isPrimary'] != true &&
+          !_isAudienceScene(raw, nativeDisplays)) {
+        continue;
+      }
+      final display = DisplayInfo.fromNativeMap(raw, i + 1);
       if (display.isValidStageTarget) displays.add(display);
     }
     _displays = displays.isEmpty ? [DisplayInfo.primaryFallback()] : displays;
     final candidates = stageDisplays;
-    if (candidates.isEmpty) {
-      _selectedStageDisplayId = null;
-    } else if (!candidates.any(
-      (display) => display.id == _selectedStageDisplayId,
-    )) {
-      _selectedStageDisplayId = candidates.first.id;
+    if (!candidates.any((display) => display.id == _selectedStageDisplayId)) {
+      if (_mode == DisplayMode.dualScreen) {
+        _disconnectedStageDisplay = previous;
+        _mode = DisplayMode.singleScreen;
+      }
+      if (_disconnectedStageDisplay == null) {
+        _selectedStageDisplayId = candidates.firstOrNull?.id;
+      }
     }
-    if (_mode == DisplayMode.dualScreen && !hasPhysicalStageDisplay) {
-      _mode = DisplayMode.singleScreen;
-    }
-    _hadStageDisplay = hasPhysicalStageDisplay;
     notifyListeners();
+    if (_autoOpenOnAttach &&
+        _mode == DisplayMode.singleScreen &&
+        previous == null &&
+        stageDisplay != null) {
+      onStageDisplayAttached?.call();
+    }
+  }
+
+  bool _isAudienceScene(
+    Map<String, Object?> scene,
+    List<Map<String, Object?>> displays,
+  ) {
+    final id = scene['id'];
+    final token = scene['left'];
+    if (scene['isPrimary'] != false ||
+        id is! String ||
+        id.isEmpty ||
+        token is! int ||
+        token < 0 ||
+        token.bitLength > 31) {
+      return false;
+    }
+    return !displays.any((other) =>
+        !identical(other, scene) &&
+        (other['id'] == id ||
+            (other['isPrimary'] == false && other['left'] == token)));
   }
 
   void selectStageDisplay(String displayId) {
     for (final display in stageDisplays) {
       if (display.id != displayId) continue;
       if (_selectedStageDisplayId == display.id) return;
+      _disconnectedStageDisplay = null;
       _selectedStageDisplayId = display.id;
       notifyListeners();
       return;
     }
   }
 
-  Future<void> openStageWindow({bool preview = true}) async {
+  Future<void> openStageWindow({bool preview = true, String? displayId}) async {
     if (!supportsIndependentStage) return;
+    if (!preview) {
+      final target = displayId ?? stageDisplay?.id;
+      if (!stageDisplays.any((display) => display.id == target)) return;
+      _selectedStageDisplayId = target;
+    }
+    _disconnectedStageDisplay = null;
+    _autoOpenOnAttach = true;
     _stagePreviewVisible = preview;
     _mode = preview ? DisplayMode.previewWindow : DisplayMode.dualScreen;
     notifyListeners();
   }
 
   Future<void> closeStageWindow() async {
+    _disconnectedStageDisplay = null;
+    _autoOpenOnAttach = false;
     _stagePreviewVisible = false;
     _mode = DisplayMode.singleScreen;
     notifyListeners();
@@ -174,25 +235,28 @@ class DisplayManager extends ChangeNotifier {
 
   /// 启动显示器热插拔监听。应在 App 初始化后调用一次。
   void startHotPlugDetection() {
-    if (!supportsIndependentStage) return;
+    if (!supportsIndependentStage || _listening) return;
+    _listening = true;
     _nativeWindowService.setDisplayChangeHandler(_onNativeDisplayChange);
   }
 
   void _onNativeDisplayChange() {
+    if (Platform.isIOS) {
+      unawaited(detectDisplays());
+      return;
+    }
     // WM_DISPLAYCHANGE 可能连续触发多次（分辨率协商过程），debounce 800ms
     _hotPlugDebounce?.cancel();
-    _hotPlugDebounce = Timer(const Duration(milliseconds: 800), () async {
-      final wasPresent = _hadStageDisplay;
-      await detectDisplays();
+    _hotPlugDebounce = Timer(const Duration(milliseconds: 800), () {
       // 第二屏从无到有 → 通知 App 自动开双屏
-      if (!wasPresent && hasPhysicalStageDisplay) {
-        onStageDisplayAttached?.call();
-      }
+      unawaited(detectDisplays());
     });
   }
 
   @override
   void dispose() {
+    _detectionGeneration++;
+    if (_listening) _nativeWindowService.clearDisplayChangeHandler();
     _hotPlugDebounce?.cancel();
     super.dispose();
   }

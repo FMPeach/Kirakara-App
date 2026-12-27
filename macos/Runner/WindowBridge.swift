@@ -255,6 +255,7 @@ final class WindowBridge {
       let idString: String
 
       if displayID != 0 {
+        guard CGDisplayMirrorsDisplay(displayID) == kCGNullDirectDisplay else { continue }
         bounds = CGDisplayBounds(displayID)
         isPrimary = CGDisplayIsMain(displayID) != 0
         idString = String(displayID)
@@ -271,6 +272,7 @@ final class WindowBridge {
         "id": idString,
         "name": name,
         "isPrimary": isPrimary,
+        "isMirrored": displayID != 0 && CGDisplayIsInMirrorSet(displayID) != 0,
         "left": Int(bounds.origin.x.rounded()),
         "top": Int(bounds.origin.y.rounded()),
         "width": Int(bounds.size.width.rounded()),

@@ -71,6 +71,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
   late final KirakaraShowService kirakaraShowService;
   late final StageRenderer stageRenderer;
   AndroidPlaybackPolicy? _androidSession;
+  AppLifecycleListener? _displayLifecycle;
 
   @override
   void initState() {
@@ -150,7 +151,10 @@ class _KirakaraAppState extends State<KirakaraApp> {
       slotManager: _slotManager,
       bufferingHudEnabled: () => settingsService.audienceOverlay.actionEnabled,
     )..start(engine: widget.androidShow);
-    displayManager = DisplayManager(supportsIndependentStage: !Platform.isAndroid);
+    displayManager = DisplayManager(
+      supportsIndependentStage: !Platform.isAndroid &&
+          (!Platform.isIOS || kirakaraShowService.nativeHandleAddress != 0),
+    );
     castService = CastService();
     lanServer = LanServer(
       queueService: queueService,
@@ -172,10 +176,16 @@ class _KirakaraAppState extends State<KirakaraApp> {
     if (Platform.isAndroid) {
       _androidSession = AndroidPlaybackPolicy(
           playbackService, kirakaraShowService, lanServer, castService);
-    } else {
+    } else if (displayManager.supportsIndependentStage) {
       displayManager.onStageDisplayAttached = _onStageDisplayHotPlugged;
-      unawaited(_initializeDisplayOutput());
+      displayManager.addListener(_syncDisplayOutput);
       displayManager.startHotPlugDetection();
+      if (Platform.isIOS) {
+        _displayLifecycle = AppLifecycleListener(
+          onResume: displayManager.detectDisplays,
+        );
+      }
+      unawaited(displayManager.detectDisplays());
     }
     unawaited(_syncCatalog());
   }
@@ -207,11 +217,11 @@ class _KirakaraAppState extends State<KirakaraApp> {
     _slotManager.setPrefetchLookahead(settingsService.prefetchLookahead);
   }
 
-  Future<void> _initializeDisplayOutput() async {
-    await displayManager.detectDisplays();
-    if (!mounted) return;
-
-    final stageDisplay = displayManager.stageDisplay;
+  void _syncDisplayOutput() {
+    if (displayManager.mode == DisplayMode.previewWindow) return;
+    final stageDisplay = displayManager.mode == DisplayMode.dualScreen
+        ? displayManager.stageDisplay
+        : null;
     if (stageDisplay == null) {
       kirakaraShowService.setStageWindowVisible(false);
       return;
@@ -223,7 +233,6 @@ class _KirakaraAppState extends State<KirakaraApp> {
       width: stageDisplay.width,
       height: stageDisplay.height,
     );
-    await displayManager.openStageWindow(preview: false);
     kirakaraShowService.setStageWindowVisible(true);
   }
 
@@ -231,22 +240,14 @@ class _KirakaraAppState extends State<KirakaraApp> {
   Future<void> _onStageDisplayHotPlugged() async {
     if (!mounted) return;
     // 投屏占用时不抢
-    if (castService.isEnabled) return;
-    final stageDisplay = displayManager.stageDisplay;
-    if (stageDisplay == null) return;
-
-    kirakaraShowService.setStageWindowRect(
-      x: stageDisplay.left,
-      y: stageDisplay.top,
-      width: stageDisplay.width,
-      height: stageDisplay.height,
-    );
+    if (castService.isEnabled || castService.state != CastState.idle) return;
+    if (displayManager.requiresStageSelection) return;
     await displayManager.openStageWindow(preview: false);
-    kirakaraShowService.setStageWindowVisible(true);
   }
 
   @override
   void dispose() {
+    _displayLifecycle?.dispose();
     _androidSession?.dispose();
     _audienceOverlay.dispose();
     castService.dispose();

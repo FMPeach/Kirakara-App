@@ -301,7 +301,8 @@ class _ControllerScreenState extends State<ControllerScreen> {
                   isBuffering: widget.kirakaraShowService.isBuffering,
                   showSearch: _browseMode == null,
                   controllerFullscreen: _controllerFullscreen,
-                  isCasting: widget.castService.isCasting,
+                  isCasting: widget.castService.isCasting ||
+                      widget.displayManager.mode == DisplayMode.dualScreen,
                   announcementMotion:
                       widget.displayManager.mode == DisplayMode.dualScreen
                           ? _AnnouncementMotion.lowMotionHardCut
@@ -690,30 +691,38 @@ class _ControllerScreenState extends State<ControllerScreen> {
   }
 
   void _showCastDialog() {
+    if (widget.displayManager.usesAppleDisplays) {
+      unawaited(widget.displayManager.detectDisplays());
+    }
     _showControllerDialog<void>(
       builder: (context) => _OutputDialog(
         displayManager: widget.displayManager,
         castService: widget.castService,
-        onDualChanged: _setDualOutputEnabled,
         onCastChanged: _setCastModeEnabled,
         onDisplaySelected: _selectStageDisplay,
-        onRefreshDisplays: _refreshDisplays,
         onCastDevicePressed: _toggleCastDevice,
       ),
     );
   }
 
-  Future<void> _setDualOutputEnabled(bool enabled) async {
-    if (!enabled) {
-      await _closeStageOutput();
+  Future<void> _selectStageDisplay(DisplayInfo? display) async {
+    final manager = widget.displayManager;
+    if (display == null) {
+      await manager.closeStageWindow();
       return;
     }
-    if (widget.castService.isEnabled) {
+    if (widget.castService.isEnabled ||
+        widget.castService.state != CastState.idle) {
       await widget.castService.disableCastMode(
         showService: widget.kirakaraShowService,
       );
+      if (!mounted ||
+          widget.castService.isEnabled ||
+          widget.castService.state != CastState.idle) {
+        return;
+      }
     }
-    await _openPhysicalStageOutput();
+    await manager.openStageWindow(preview: false, displayId: display.id);
   }
 
   Future<void> _setCastModeEnabled(bool enabled) async {
@@ -723,76 +732,23 @@ class _ControllerScreenState extends State<ControllerScreen> {
       );
       return;
     }
-    if (_hasStageOutput) await _closeStageOutput();
+    if (_hasStageOutput) await widget.displayManager.closeStageWindow();
     // Discovery remains active for 40 seconds, but enabling wireless output
     // must not keep the whole output dialog in its short-operation busy state.
     unawaited(widget.castService.enableCastMode());
   }
 
-  Future<void> _selectStageDisplay(DisplayInfo display) async {
-    widget.displayManager.selectStageDisplay(display.id);
-    if (widget.displayManager.mode == DisplayMode.dualScreen) {
-      _applyPhysicalDisplayRect(display);
-    }
-  }
-
   Future<void> _toggleCastDevice(DlnaDevice device) async {
-    if (_hasStageOutput) await _closeStageOutput();
+    if (_hasStageOutput) await widget.displayManager.closeStageWindow();
     await widget.castService.connectToDevice(
       device,
       widget.kirakaraShowService,
     );
   }
 
-  void _applyPhysicalDisplayRect(DisplayInfo display) {
-    widget.kirakaraShowService.setStageWindowRect(
-      x: display.left,
-      y: display.top,
-      width: display.width,
-      height: display.height,
-    );
-  }
-
-  Future<void> _openPhysicalStageOutput() async {
-    if (widget.castService.isEnabled ||
-        widget.castService.state != CastState.idle) {
-      _showStageOutputLeaseSnackBar();
-      return;
-    }
-    final display = widget.displayManager.stageDisplay;
-    if (display == null) return;
-    _applyPhysicalDisplayRect(display);
-    await widget.displayManager.openStageWindow(preview: false);
-    widget.kirakaraShowService.setStageWindowVisible(true);
-  }
-
-  Future<void> _closeStageOutput() async {
-    await widget.displayManager.closeStageWindow();
-    widget.kirakaraShowService.setStageWindowVisible(false);
-  }
-
   bool get _hasStageOutput =>
-      widget.displayManager.mode == DisplayMode.dualScreen ||
-      widget.displayManager.mode == DisplayMode.previewWindow;
-
-  void _showStageOutputLeaseSnackBar() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('无线投屏正在占用显示输出，请先停止投屏')),
-    );
-  }
-
-  Future<void> _refreshDisplays() async {
-    await widget.displayManager.detectDisplays();
-    final display = widget.displayManager.stageDisplay;
-    if (display == null &&
-        widget.displayManager.mode == DisplayMode.singleScreen) {
-      widget.kirakaraShowService.setStageWindowVisible(false);
-    } else if (display != null &&
-        widget.displayManager.mode == DisplayMode.dualScreen) {
-      _applyPhysicalDisplayRect(display);
-    }
-  }
+      widget.displayManager.mode != DisplayMode.singleScreen ||
+      widget.displayManager.disconnectedStageDisplay != null;
 
   void _showSettingsDialog() {
     _showControllerDialog<void>(

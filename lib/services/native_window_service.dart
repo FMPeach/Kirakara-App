@@ -20,6 +20,10 @@ class NativeWindowService {
     });
   }
 
+  void clearDisplayChangeHandler() {
+    channel.setMethodCallHandler(null);
+  }
+
   Future<int?> getFlutterViewHandle() async {
     if (!Platform.isWindows) return null;
     final handle = await channel.invokeMethod<int>('getFlutterViewHandle');

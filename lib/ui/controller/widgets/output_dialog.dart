@@ -4,19 +4,15 @@ class _OutputDialog extends StatefulWidget {
   const _OutputDialog({
     required this.displayManager,
     required this.castService,
-    required this.onDualChanged,
     required this.onCastChanged,
     required this.onDisplaySelected,
-    required this.onRefreshDisplays,
     required this.onCastDevicePressed,
   });
 
   final DisplayManager displayManager;
   final CastService castService;
-  final Future<void> Function(bool enabled) onDualChanged;
   final Future<void> Function(bool enabled) onCastChanged;
-  final Future<void> Function(DisplayInfo display) onDisplaySelected;
-  final Future<void> Function() onRefreshDisplays;
+  final Future<void> Function(DisplayInfo? display) onDisplaySelected;
   final Future<void> Function(DlnaDevice device) onCastDevicePressed;
 
   @override
@@ -46,7 +42,7 @@ class _OutputDialogState extends State<_OutputDialog> {
     if (_refreshingDisplays) return;
     setState(() => _refreshingDisplays = true);
     try {
-      await widget.onRefreshDisplays();
+      await widget.displayManager.detectDisplays();
     } finally {
       if (mounted) setState(() => _refreshingDisplays = false);
     }
@@ -75,7 +71,11 @@ class _OutputDialogState extends State<_OutputDialog> {
         widget.castService,
       ]),
       builder: (context, _) {
-        final dualActive = widget.displayManager.mode == DisplayMode.dualScreen;
+        final manager = widget.displayManager;
+        final dualEnabled = manager.mode == DisplayMode.dualScreen ||
+            manager.disconnectedStageDisplay != null;
+        final canStart =
+            manager.hasPhysicalStageDisplay && !manager.requiresStageSelection;
         final castActive = widget.castService.isEnabled;
         return Dialog(
           backgroundColor: KiraColors.surface,
@@ -99,7 +99,7 @@ class _OutputDialogState extends State<_OutputDialog> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (widget.displayManager.supportsIndependentStage) ...[
+                        if (manager.supportsIndependentStage) ...[
                           _OutputModeSection(
                             onConnect: Platform.isIOS &&
                                     !widget.displayManager.hasPhysicalStageDisplay
@@ -107,22 +107,25 @@ class _OutputDialogState extends State<_OutputDialog> {
                                 : null,
                             icon: Icons.connected_tv_outlined,
                             title: '双屏异显',
-                            active: dualActive,
+                            active: dualEnabled,
                             enabled: !_busy &&
-                                (dualActive ||
-                                    widget.displayManager
-                                        .hasPhysicalStageDisplay),
+                                (dualEnabled ||
+                                    (canStart && !_refreshingDisplays)),
                             onChanged: (value) => _run(
-                              () => widget.onDualChanged(value),
+                              () => widget.onDisplaySelected(
+                                value ? manager.stageDisplay : null,
+                              ),
                             ),
-                            detail: dualActive ? _buildDisplayDetail() : null,
+                            detail: manager.usesAppleDisplays || dualEnabled
+                                ? _buildDisplayDetail()
+                                : null,
                           ),
                           const Divider(height: 1, color: KiraColors.line),
                         ],
                         _OutputModeSection(
                           icon: Icons.cast,
                           title: '无线投屏',
-                          subtitle: Platform.isIOS ? 'DLNA' : null,
+                          subtitle: manager.usesAppleDisplays ? 'DLNA' : null,
                           active: castActive,
                           enabled: !_busy,
                           onChanged: (value) => _run(
@@ -173,30 +176,71 @@ class _OutputDialogState extends State<_OutputDialog> {
   }
 
   Widget _buildDisplayDetail() {
-    final displays = widget.displayManager.stageDisplays;
-    final selected = widget.displayManager.stageDisplay;
+    final manager = widget.displayManager;
+    final displays = manager.stageDisplays;
+    final selected =
+        manager.mode == DisplayMode.dualScreen ? manager.stageDisplay : null;
+    final waiting = manager.disconnectedStageDisplay;
+    final mirrored = manager.controllerDisplay.isMirrored;
     return _OutputDetail(
-      title: _refreshingDisplays ? '正在刷新显示器…' : '选择显示器',
+      title: _refreshingDisplays ? '正在刷新显示器…' : '选择观众屏幕',
       refreshing: _refreshingDisplays,
-      onRefresh: _busy ? null : _refreshDisplays,
+      onRefresh: _busy || _refreshingDisplays ? null : _refreshDisplays,
       children: [
-        if (displays.isEmpty)
-          const _OutputEmptyState(text: '未检测到可用的第二显示器')
-        else
-          for (final display in displays)
-            _OutputDeviceRow(
-              icon: Icons.desktop_windows_outlined,
-              title: display.name,
-              subtitle: display.sizeLabel,
-              selected: selected?.id == display.id,
-              stateLabel: selected?.id == display.id ? '显示中' : null,
-              onTap: _busy || selected?.id == display.id
-                  ? null
-                  : () => _run(
-                        () => widget.onDisplaySelected(display),
-                      ),
-            ),
+        if (manager.usesAppleDisplays) ...[
+          if (Platform.isIOS)
+            _displayHint('使用 AirPlay 时，在控制中心的「屏幕镜像」中连接电视。选择观众屏幕后，iPad 可继续点歌。')
+          else if (mirrored)
+            _displayHint('主屏正在镜像。请在控制中心的「屏幕镜像」中改为「扩展显示器」。', warning: true)
+          else
+            _displayHint(
+                '使用 AirPlay 时，在控制中心的「屏幕镜像」中连接设备，选择「扩展显示器」。点选下方屏幕显示观众画面，本机继续点歌。'),
+          _displayHint(Platform.isIOS
+              ? '音频跟随系统输出，可在控制中心的播放控件中切换。'
+              : '音频跟随系统输出，可在控制中心的「声音」中切换。'),
+          if (widget.castService.isEnabled && displays.isNotEmpty)
+            _displayHint('选择观众屏幕将关闭 DLNA 投屏。', warning: true),
+        ],
+        if (waiting != null && displays.isNotEmpty)
+          _displayHint('「${waiting.name}」已断开。要使用当前可用的屏幕，请在下方重新选择。',
+              warning: true)
+        else if (waiting != null)
+          _displayHint('「${waiting.name}」已断开，正在等待重新连接。关闭双屏异显可取消等待。',
+              warning: true)
+        else if (Platform.isIOS && displays.isEmpty)
+          const _OutputEmptyState(text: '暂未检测到可独立显示观众画面的外屏')
+        else if (displays.isEmpty && !mirrored)
+          const _OutputEmptyState(text: '未检测到扩展显示器'),
+        for (final display in displays)
+          _OutputDeviceRow(
+            icon: Icons.desktop_windows_outlined,
+            title: display.name,
+            subtitle: !Platform.isIOS && displays.length > 1
+                ? '${display.sizeLabel} · 位置 (${display.left}, ${display.top})'
+                : display.sizeLabel,
+            selected: selected?.id == display.id,
+            stateLabel: selected?.id == display.id ? '显示中' : null,
+            onTap: _busy || _refreshingDisplays || selected?.id == display.id
+                ? null
+                : () => _run(
+                      () => widget.onDisplaySelected(display),
+                    ),
+          ),
       ],
+    );
+  }
+
+  Widget _displayHint(String text, {bool warning = false}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: warning ? KiraColors.amber : KiraColors.muted,
+          fontSize: 13,
+          height: 1.5,
+        ),
+      ),
     );
   }
 
@@ -457,6 +501,12 @@ class _OutputModeSection extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (subtitle != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Text(subtitle!,
+                          style: const TextStyle(color: KiraColors.muted)),
+                    ),
                   Switch(
                     value: active,
                     onChanged: enabled ? onChanged : null,
