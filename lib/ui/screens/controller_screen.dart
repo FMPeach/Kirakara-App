@@ -6,8 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart'
     show Ticker, TickerCallback, TickerProvider;
-import 'package:flutter/services.dart'
-    show SystemNavigator, Clipboard, ClipboardData;
+import 'package:flutter/services.dart';
 
 import '../../domain/announcement_text.dart';
 import '../../domain/media_asset.dart';
@@ -43,6 +42,7 @@ import '../widgets/kira_design_canvas.dart';
 import '../widgets/ktv_button.dart';
 import 'browse_screen.dart';
 import '../stage/stage_preview_host.dart';
+import '../stage/fullscreen_preview.dart';
 import '../stage/preview_info_overlay.dart';
 
 part '../controller/widgets/top_bar.dart';
@@ -95,6 +95,16 @@ class _ControllerScreenState extends State<ControllerScreen> {
   String _browseInitialQuery = '';
   int _browseSerial = 0;
   bool _controllerFullscreen = false;
+  final _previewKey = GlobalKey();
+  final _controllerFocus = FocusNode();
+  bool _previewFullscreen = false;
+  bool _restoreWindow = false;
+  Future<void> _windowTransition = Future.value();
+
+  bool get _canExpand =>
+      widget.displayManager.mode == DisplayMode.singleScreen &&
+      !widget.castService.isEnabled &&
+      widget.castService.state == CastState.idle;
 
   @override
   void initState() {
@@ -113,6 +123,8 @@ class _ControllerScreenState extends State<ControllerScreen> {
     }
     _startLanServer();
     _loadControllerFullscreenState();
+    widget.displayManager.addListener(_checkPreviewOutput);
+    widget.castService.addListener(_checkPreviewOutput);
     if (Platform.isAndroid) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -120,6 +132,69 @@ class _ControllerScreenState extends State<ControllerScreen> {
         }
       });
     }
+  }
+
+  @override
+  void dispose() {
+    widget.displayManager.removeListener(_checkPreviewOutput);
+    widget.castService.removeListener(_checkPreviewOutput);
+    _controllerFocus.dispose();
+    super.dispose();
+  }
+
+  void _checkPreviewOutput() {
+    if (_previewFullscreen && !_canExpand) _togglePreview();
+  }
+
+  void _togglePreview() {
+    if (!_previewFullscreen && (!_canExpand || _browseMode != null)) return;
+    setState(() => _previewFullscreen = !_previewFullscreen);
+    if (!_previewFullscreen && ModalRoute.of(context)?.isCurrent == true) {
+      _controllerFocus.requestFocus();
+    }
+    if (Platform.isWindows || Platform.isMacOS) {
+      _windowTransition = _windowTransition.then((_) => _syncPreviewWindow());
+    }
+  }
+
+  Future<void> _syncPreviewWindow() async {
+    if (!mounted) return;
+    try {
+      if (_previewFullscreen && !_restoreWindow) {
+        final wasFullscreen =
+            await _nativeWindowService.isControllerFullscreen();
+        if (!mounted || !_previewFullscreen) return;
+        _controllerFullscreen = wasFullscreen;
+        if (!wasFullscreen) {
+          _restoreWindow =
+              await _nativeWindowService.setControllerFullscreen(true);
+        }
+      } else if (!_previewFullscreen && _restoreWindow) {
+        _restoreWindow = false;
+        final restored =
+            await _nativeWindowService.setControllerFullscreen(false);
+        if (!restored && mounted) await _loadControllerFullscreenState();
+      }
+    } on PlatformException catch (error) {
+      debugPrint('Preview window transition failed: $error');
+    }
+  }
+
+  KeyEventResult _handlePreviewKey(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (_browseMode != null ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    if ((event.logicalKey == LogicalKeyboardKey.keyF && _canExpand) ||
+        (event.logicalKey == LogicalKeyboardKey.escape && _previewFullscreen)) {
+      if (event is KeyDownEvent) _togglePreview();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   Future<bool> _explainWifiName() async {
@@ -167,6 +242,49 @@ class _ControllerScreenState extends State<ControllerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _controllerFocus,
+      autofocus: true,
+      onKeyEvent: _handlePreviewKey,
+      child: _previewFullscreen ? _buildFullscreen() : _buildController(),
+    );
+  }
+
+  Widget _buildFullscreen() {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _togglePreview();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: AspectRatio(
+                aspectRatio: 16 / 9,
+                child: StagePreviewHost(
+                  key: _previewKey,
+                  playbackService: widget.playbackService,
+                  stageRenderer: widget.stageRenderer,
+                ),
+              ),
+            ),
+            FullscreenPreview(
+              playback: widget.playbackService,
+              time: widget.kirakaraShowService.previewTime,
+              onExit: _togglePreview,
+              onQueue: _showQueueDialog,
+              onQr: _showQrDialog,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildController() {
     return Scaffold(
       body: _controllerBody(
         child: DecoratedBox(
@@ -223,8 +341,11 @@ class _ControllerScreenState extends State<ControllerScreen> {
                                 listenable: Listenable.merge([
                                   widget.playbackService,
                                   widget.castService,
+                                  widget.displayManager,
                                 ]),
                                 builder: (context, _) => _LeftPane(
+                                  previewKey: _previewKey,
+                                  onExpand: _canExpand ? _togglePreview : null,
                                   playbackService: widget.playbackService,
                                   castService: widget.castService,
                                   stageRenderer: widget.stageRenderer,
@@ -288,7 +409,12 @@ class _ControllerScreenState extends State<ControllerScreen> {
   Widget _controllerBody({required Widget child}) {
     // Desktop dialogs use window coordinates. On Android the whole navigator
     // is already inside the canvas, including its dialog routes.
-    if (context.findAncestorWidgetOfExactType<KiraDesignCanvas>() == null) {
+    if (Platform.isIOS) {
+      child = KiraDesignCanvas(
+        child: MediaQuery.withNoTextScaling(child: child),
+      );
+    } else if (context.findAncestorWidgetOfExactType<KiraDesignCanvas>() ==
+        null) {
       return KiraDesignCanvas(child: child);
     }
     return PopScope(
@@ -569,11 +695,17 @@ class _ControllerScreenState extends State<ControllerScreen> {
     );
   }
 
-  Future<void> _toggleControllerFullscreen() async {
-    final next = !_controllerFullscreen;
-    final ok = await _nativeWindowService.setControllerFullscreen(next);
-    if (!mounted) return;
-    setState(() => _controllerFullscreen = ok ? next : _controllerFullscreen);
+  void _toggleControllerFullscreen() {
+    _windowTransition = _windowTransition.then((_) async {
+      if (!mounted) return;
+      try {
+        final next = !await _nativeWindowService.isControllerFullscreen();
+        final ok = await _nativeWindowService.setControllerFullscreen(next);
+        if (ok && mounted) setState(() => _controllerFullscreen = next);
+      } on PlatformException catch (error) {
+        debugPrint('Controller window transition failed: $error');
+      }
+    });
   }
 
   void _showCastReport(CastReport report) {
@@ -599,31 +731,60 @@ class _ControllerScreenState extends State<ControllerScreen> {
             )));
   }
 
-  void _showCastDialog() {
-    _showControllerDialog<void>(
-      builder: (context) => _OutputDialog(
+  bool _outputDialogOpen = false;
+
+  Future<void> _showCastDialog() async {
+    if (_outputDialogOpen) return;
+    _outputDialogOpen = true;
+    try {
+      if (widget.displayManager.usesAppleDisplays) {
+        unawaited(widget.displayManager.detectDisplays());
+      }
+      final dialog = _OutputDialog(
         displayManager: widget.displayManager,
         castService: widget.castService,
-        onDualChanged: _setDualOutputEnabled,
         onCastChanged: _setCastModeEnabled,
         onDisplaySelected: _selectStageDisplay,
-        onRefreshDisplays: _refreshDisplays,
         onCastDevicePressed: _toggleCastDevice,
-      ),
-    );
+      );
+      await _showControllerDialog<void>(
+        builder: (_) => Platform.isIOS
+            ? PopScope<void>(
+                onPopInvokedWithResult: (didPop, _) {
+                  if (didPop && mounted && !widget.castService.isCasting) {
+                    unawaited(widget.castService.disableCastMode());
+                  }
+                },
+                child: dialog,
+              )
+            : dialog,
+      );
+    } finally {
+      _outputDialogOpen = false;
+    }
   }
 
-  Future<void> _setDualOutputEnabled(bool enabled) async {
-    if (!enabled) {
+  Future<void> _closeStageOutput() => widget.displayManager.closeStageWindow();
+
+  Future<void> _selectStageDisplay(DisplayInfo? display) async {
+    final manager = widget.displayManager;
+    if (display == null) {
       await _closeStageOutput();
       return;
     }
-    if (widget.castService.isEnabled) {
+    if (!manager.stageDisplays.any((d) => d.id == display.id)) return;
+    if (widget.castService.isEnabled ||
+        widget.castService.state != CastState.idle) {
       await widget.castService.disableCastMode(
         showService: widget.kirakaraShowService,
       );
+      if (!mounted ||
+          widget.castService.isEnabled ||
+          widget.castService.state != CastState.idle) {
+        return;
+      }
     }
-    await _openPhysicalStageOutput();
+    await manager.openStageWindow(preview: false, displayId: display.id);
   }
 
   Future<void> _setCastModeEnabled(bool enabled) async {
@@ -638,6 +799,11 @@ class _ControllerScreenState extends State<ControllerScreen> {
       if (_hasStageOutput) {
         trace?.step('stage');
         await _closeStageOutput();
+      }
+      if (Platform.isIOS) {
+        if (!mounted || _hasStageOutput) return;
+        unawaited(widget.castService.startAirPlay(widget.kirakaraShowService));
+        return;
       }
       // Discovery outlives the switch operation and owns its own journal.
       unawaited(widget.castService
@@ -656,13 +822,6 @@ class _ControllerScreenState extends State<ControllerScreen> {
     }
   }
 
-  Future<void> _selectStageDisplay(DisplayInfo display) async {
-    widget.displayManager.selectStageDisplay(display.id);
-    if (widget.displayManager.mode == DisplayMode.dualScreen) {
-      _applyPhysicalDisplayRect(display);
-    }
-  }
-
   Future<void> _toggleCastDevice(DlnaDevice device) async {
     await widget.castService.connectToDevice(
       device,
@@ -671,55 +830,9 @@ class _ControllerScreenState extends State<ControllerScreen> {
     );
   }
 
-  void _applyPhysicalDisplayRect(DisplayInfo display) {
-    widget.kirakaraShowService.setStageWindowRect(
-      x: display.left,
-      y: display.top,
-      width: display.width,
-      height: display.height,
-    );
-  }
-
-  Future<void> _openPhysicalStageOutput() async {
-    if (widget.castService.isEnabled ||
-        widget.castService.state != CastState.idle) {
-      _showStageOutputLeaseSnackBar();
-      return;
-    }
-    final display = widget.displayManager.stageDisplay;
-    if (display == null) return;
-    _applyPhysicalDisplayRect(display);
-    await widget.displayManager.openStageWindow(preview: false);
-    widget.kirakaraShowService.setStageWindowVisible(true);
-  }
-
-  Future<void> _closeStageOutput() async {
-    await widget.displayManager.closeStageWindow();
-    widget.kirakaraShowService.setStageWindowVisible(false);
-  }
-
   bool get _hasStageOutput =>
-      widget.displayManager.mode == DisplayMode.dualScreen ||
-      widget.displayManager.mode == DisplayMode.previewWindow;
-
-  void _showStageOutputLeaseSnackBar() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('无线投屏正在占用显示输出，请先停止投屏')),
-    );
-  }
-
-  Future<void> _refreshDisplays() async {
-    await widget.displayManager.detectDisplays();
-    final display = widget.displayManager.stageDisplay;
-    if (display == null &&
-        widget.displayManager.mode == DisplayMode.singleScreen) {
-      widget.kirakaraShowService.setStageWindowVisible(false);
-    } else if (display != null &&
-        widget.displayManager.mode == DisplayMode.dualScreen) {
-      _applyPhysicalDisplayRect(display);
-    }
-  }
+      widget.displayManager.mode != DisplayMode.singleScreen ||
+      widget.displayManager.disconnectedStageDisplay != null;
 
   void _showSettingsDialog() {
     _showControllerDialog<void>(

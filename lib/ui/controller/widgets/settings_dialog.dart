@@ -319,7 +319,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           style: const TextStyle(color: KiraColors.muted, fontSize: 11),
         ),
         trailing: FilledButton(
-          onPressed: Platform.isAndroid || _pickingCacheDirectory
+          onPressed: Platform.isAndroid || Platform.isIOS ||
+                  _pickingCacheDirectory
               ? null
               : _pickCacheDirectory,
           style: KiraButtonStyles.console(

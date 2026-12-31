@@ -17,6 +17,7 @@ import '../services/audience_overlay_service.dart';
 import '../services/cast_service.dart';
 import '../services/cast_diagnostics.dart';
 import '../services/display_manager.dart';
+import '../services/native_window_service.dart';
 import '../services/kirakara_show_ffi.dart';
 import '../services/kirakara_show_service.dart';
 import '../services/lan_server.dart';
@@ -72,6 +73,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
   late final KirakaraShowService kirakaraShowService;
   late final StageRenderer stageRenderer;
   AndroidPlaybackPolicy? _androidSession;
+  AppLifecycleListener? _displayLifecycle;
 
   @override
   void initState() {
@@ -151,9 +153,23 @@ class _KirakaraAppState extends State<KirakaraApp> {
       slotManager: _slotManager,
       bufferingHudEnabled: () => settingsService.audienceOverlay.actionEnabled,
     )..start(engine: widget.androidShow);
-    displayManager = DisplayManager(supportsIndependentStage: !Platform.isAndroid);
+    final stageHostHandle =
+        Platform.isIOS ? kirakaraShowService.nativeHandleAddress : 0;
+    displayManager = DisplayManager(
+      nativeWindowService: NativeWindowService(stageHostHandle: stageHostHandle),
+      supportsIndependentStage:
+          !Platform.isAndroid && (!Platform.isIOS || stageHostHandle != 0),
+    );
     castService = CastService();
     if (Platform.isWindows) castService.diagnostics = CastDiagnostics();
+    if (Platform.isMacOS && widget.settingsFilePath != null) {
+      castService.diagnostics = CastDiagnostics(
+        directory: Directory(p.join(
+          p.dirname(widget.settingsFilePath!),
+          'CastDiagnostics',
+        )),
+      );
+    }
     lanServer = LanServer(
       queueService: queueService,
       searchService: searchService,
@@ -174,17 +190,30 @@ class _KirakaraAppState extends State<KirakaraApp> {
     if (Platform.isAndroid) {
       _androidSession = AndroidPlaybackPolicy(
           playbackService, kirakaraShowService, lanServer, castService);
-    } else {
+    } else if (displayManager.supportsIndependentStage) {
       displayManager.onStageDisplayAttached = _onStageDisplayHotPlugged;
-      unawaited(_initializeDisplayOutput());
+      displayManager.addListener(_syncDisplayOutput);
       displayManager.startHotPlugDetection();
+      if (Platform.isIOS) {
+        kirakaraShowService.setFramePolling(
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+        );
+        _displayLifecycle = AppLifecycleListener(
+          onStateChange: (state) => kirakaraShowService.setFramePolling(
+            state == AppLifecycleState.resumed,
+          ),
+          onResume: displayManager.detectDisplays,
+        );
+      }
+      unawaited(displayManager.detectDisplays());
     }
     unawaited(_syncCatalog());
   }
 
-  Future<void> _syncCatalog() async {
+  Future<void> _syncCatalog({int attempt = 0}) async {
     try {
       final manifest = await _catalogClient.fetchManifest();
+      if (!mounted) return;
       _localDb.replaceAll(manifest);
       searchService.labelMaps = manifest.labelMaps;
       searchService.invalidateCache();
@@ -195,6 +224,12 @@ class _KirakaraAppState extends State<KirakaraApp> {
       }
     } catch (e) {
       debugPrint('Catalog sync failed; keeping the local catalog index: $e');
+      const delays = [Duration(seconds: 3), Duration(seconds: 10)];
+      if (Platform.isIOS && mounted && e is CatalogEndpointUnavailableException &&
+          attempt < delays.length && searchService.featuredSongs.isEmpty) {
+        await Future<void>.delayed(delays[attempt]);
+        if (mounted) await _syncCatalog(attempt: attempt + 1);
+      }
     }
   }
 
@@ -202,11 +237,13 @@ class _KirakaraAppState extends State<KirakaraApp> {
     _slotManager.setPrefetchLookahead(settingsService.prefetchLookahead);
   }
 
-  Future<void> _initializeDisplayOutput() async {
-    await displayManager.detectDisplays();
-    if (!mounted) return;
-
-    final stageDisplay = displayManager.stageDisplay;
+  void _syncDisplayOutput() {
+    if (!Platform.isIOS && displayManager.mode == DisplayMode.previewWindow) {
+      return;
+    }
+    final stageDisplay = displayManager.mode == DisplayMode.dualScreen
+        ? displayManager.stageDisplay
+        : null;
     if (stageDisplay == null) {
       kirakaraShowService.setStageWindowVisible(false);
       return;
@@ -218,7 +255,6 @@ class _KirakaraAppState extends State<KirakaraApp> {
       width: stageDisplay.width,
       height: stageDisplay.height,
     );
-    await displayManager.openStageWindow(preview: false);
     kirakaraShowService.setStageWindowVisible(true);
   }
 
@@ -226,25 +262,19 @@ class _KirakaraAppState extends State<KirakaraApp> {
   Future<void> _onStageDisplayHotPlugged() async {
     if (!mounted) return;
     // 投屏占用时不抢
-    if (castService.isEnabled) return;
-    final stageDisplay = displayManager.stageDisplay;
-    if (stageDisplay == null) return;
-
-    kirakaraShowService.setStageWindowRect(
-      x: stageDisplay.left,
-      y: stageDisplay.top,
-      width: stageDisplay.width,
-      height: stageDisplay.height,
-    );
+    if (castService.isEnabled || castService.state != CastState.idle) return;
     await displayManager.openStageWindow(preview: false);
-    kirakaraShowService.setStageWindowVisible(true);
   }
 
   @override
   void dispose() {
+    _displayLifecycle?.dispose();
     _androidSession?.dispose();
     _audienceOverlay.dispose();
     castService.dispose();
+    if (Platform.isIOS && displayManager.mode == DisplayMode.dualScreen) {
+      kirakaraShowService.setStageWindowVisible(false);
+    }
     unawaited(kirakaraShowService.dispose());
     playedHistoryService.dispose();
     playbackService.disposeService();
@@ -270,7 +300,7 @@ class _KirakaraAppState extends State<KirakaraApp> {
       title: 'Kira Karaoke',
       theme: buildKirakaraTheme(),
       builder: !Platform.isAndroid
-          ? null
+          ? (Platform.isIOS ? KiraDesignCanvas.fitNavigator : null)
           : (context, navigator) => KiraDesignCanvas.fitNavigator(
                 context,
                 CastPicture(

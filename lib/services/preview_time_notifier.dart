@@ -12,14 +12,11 @@ class PreviewTimeValue {
   final int elapsedSeconds;
   final int? durationSeconds;
 
-  String get label {
-    if (itemId == null) return '未播放歌曲';
-    final hours = elapsedSeconds >= 3600 || (durationSeconds ?? 0) >= 3600;
-    final elapsed = _format(elapsedSeconds, hours);
-    final total =
-        durationSeconds == null ? '--:--' : _format(durationSeconds!, hours);
-    return '$elapsed/$total';
-  }
+  bool get _hours => elapsedSeconds >= 3600 || (durationSeconds ?? 0) >= 3600;
+  String get elapsed => _format(elapsedSeconds, _hours);
+  String get total =>
+      durationSeconds == null ? '--:--' : _format(durationSeconds!, _hours);
+  String get label => itemId == null ? '未播放歌曲' : '$elapsed/$total';
 
   static String _format(int seconds, bool hours) {
     String two(int value) => value.toString().padLeft(2, '0');

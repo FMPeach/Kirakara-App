@@ -20,12 +20,23 @@ class PhoneOrderQrService extends ChangeNotifier {
   int _serial = 0;
   bool _disposed = false;
 
-  Uri? get endpoint => _endpoint;
-  PhoneOrderQrImage? get image => _image;
+  bool _awaitingAddress = false;
+
+  Uri? get endpoint => _awaitingAddress ? null : _endpoint;
+  PhoneOrderQrImage? get image => _awaitingAddress ? null : _image;
+
+  void invalidateAddress() {
+    if (_disposed || _awaitingAddress || _endpoint == null) return;
+    _awaitingAddress = true;
+    notifyListeners();
+  }
 
   Future<void> updateEndpoint(Uri? endpoint) {
     if (_disposed) return Future.value();
+    final restore = _awaitingAddress;
+    _awaitingAddress = false;
     if (_endpoint == endpoint && (_image != null || _pending != null)) {
+      if (restore) notifyListeners();
       return _pending ?? Future.value();
     }
     final serial = ++_serial;

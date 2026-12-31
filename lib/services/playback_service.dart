@@ -35,6 +35,7 @@ class PlaybackService extends ChangeNotifier {
 
   final QueueService _queueService;
   PlaybackState _state;
+  int? _volumeBeforeMute;
   int _directSequence = 0;
   int _replayRevision = 0;
   PlaybackActionEvent? _actionEvent;
@@ -175,11 +176,11 @@ class PlaybackService extends ChangeNotifier {
     setCurrent(item, startPlaying: startPlaying);
   }
 
-  void failCurrent(String error) {
+  void failCurrent(String error, {bool playback = false}) {
     final item = _state.currentItem;
     if (item == null) return;
     _startedItemId = null;
-    _queueService.retainFailed(item, error);
+    _queueService.retainFailed(item, error, playback: playback);
     next();
   }
 
@@ -199,6 +200,9 @@ class PlaybackService extends ChangeNotifier {
 
   void setVolume(int volume, {bool requestedByUser = false}) {
     final nextVolume = volume.clamp(0, 100).toInt();
+    if (nextVolume == 0 && _state.volume > 0) {
+      _volumeBeforeMute = _state.volume;
+    }
     final action = requestedByUser && nextVolume != _state.volume
         ? (nextVolume > _state.volume
             ? PlaybackAction.volumeUp
@@ -209,6 +213,13 @@ class PlaybackService extends ChangeNotifier {
 
   void changeVolumeBy(int delta) {
     setVolume(_state.volume + delta, requestedByUser: true);
+  }
+
+  void toggleMute() {
+    final volume = _state.volume == 0
+        ? _volumeBeforeMute ?? PlaybackState.initial().volume
+        : 0;
+    setVolume(volume, requestedByUser: true);
   }
 
   void toggleAudioTrack() {

@@ -74,6 +74,7 @@ class LanServer {
     final server = _server;
     if (server == null) return;
     final revision = ++_addressRevision;
+    qrImages.invalidateAddress();
     final address = _bindAddress.address == InternetAddress.anyIPv4.address
         ? await _addressResolver()
         : _bindAddress.address;

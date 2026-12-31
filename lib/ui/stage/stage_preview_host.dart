@@ -56,7 +56,7 @@ class _StagePreviewHostState extends State<StagePreviewHost> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Positioned.fill(child: _stageSurface),
+        Positioned.fill(child: IgnorePointer(child: _stageSurface)),
         ...widget.overlays,
       ],
     );

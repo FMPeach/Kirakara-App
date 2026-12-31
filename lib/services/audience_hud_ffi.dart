@@ -113,6 +113,7 @@ class AudienceHudFFI implements AudienceHudSink {
   int _revision = 0;
   bool _disposed = false;
   PhoneOrderQrImage? _lastImage;
+  bool _imageInvalidated = false;
 
   bool get supportsBuffering => _setBuffering != null;
 
@@ -143,7 +144,7 @@ class AudienceHudFFI implements AudienceHudSink {
     _listener ??= NativeCallable<_LanCallback>.listener(
         (Pointer<Void> context, int revision, bool available) {
       if (!_disposed) {
-        _lastImage = null;
+        _imageInvalidated = true;
         _onLanChanged?.call();
       }
     });
@@ -153,10 +154,13 @@ class AudienceHudFFI implements AudienceHudSink {
   @override
   bool setImage(PhoneOrderQrImage? image) {
     if (_disposed || _image == null) return false;
-    if (identical(image, _lastImage)) return true;
+    if (!_imageInvalidated && identical(image, _lastImage)) return true;
     if (image == null) {
       final result = _image!(_host, nullptr);
-      if (result) _lastImage = null;
+      if (result) {
+        _lastImage = null;
+        _imageInvalidated = false;
+      }
       return result;
     }
     if (!image.isValid) return false;
@@ -173,7 +177,10 @@ class AudienceHudFFI implements AudienceHudSink {
         ..png = bytes
         ..length = image.pngBytes.length;
       final result = _image!(_host, input);
-      if (result) _lastImage = image;
+      if (result) {
+        _lastImage = image;
+        _imageInvalidated = false;
+      }
       return result;
     } finally {
       calloc.free(bytes);

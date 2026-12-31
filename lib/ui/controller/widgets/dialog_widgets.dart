@@ -5,11 +5,13 @@ class _KiraDialog extends StatelessWidget {
     required this.title,
     required this.child,
     this.width = 430,
+    this.scrollBody = true,
   });
 
   final String title;
   final Widget child;
   final double width;
+  final bool scrollBody;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +51,12 @@ class _KiraDialog extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 18),
-              child,
+              if (Platform.isIOS)
+                Flexible(
+                  child: scrollBody ? SingleChildScrollView(child: child) : child,
+                )
+              else
+                child,
             ],
           ),
         ),
@@ -80,6 +87,7 @@ class _QueueItemRow extends StatelessWidget {
     required this.isCurrent,
     required this.progress,
     required this.failed,
+    this.playbackFailed = false,
     this.slotProgress,
     this.onRetry,
     this.onAdd,
@@ -94,6 +102,7 @@ class _QueueItemRow extends StatelessWidget {
   final bool isCurrent;
   final PlaybackAssetProgress? progress;
   final bool failed;
+  final bool playbackFailed;
   final _SlotProgress? slotProgress;
   final VoidCallback? onRetry;
   final VoidCallback? onAdd;
@@ -103,6 +112,7 @@ class _QueueItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showFailureDetail = failed && (Platform.isIOS || Platform.isMacOS);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -158,11 +168,11 @@ class _QueueItemRow extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   subtitle,
-                  maxLines: 1,
+                  maxLines: showFailureDetail ? 3 : 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: KiraColors.muted,
-                    fontSize: 12,
+                  style: TextStyle(
+                    color: showFailureDetail ? KiraColors.red : KiraColors.muted,
+                    fontSize: showFailureDetail ? 14 : 12,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -211,6 +221,7 @@ class _QueueItemRow extends StatelessWidget {
                 progress: progress!,
                 slotProgress: slotProgress,
                 failed: failed,
+                playbackFailed: playbackFailed,
               ),
             const SizedBox(width: 10),
             if (onAdd != null) ...[
@@ -218,7 +229,7 @@ class _QueueItemRow extends StatelessWidget {
               const SizedBox(width: 6),
             ],
             if (onRetry != null)
-              _QueueRetryButton(onTap: onRetry)
+              _QueueRetryButton(onTap: onRetry, playbackFailed: playbackFailed)
             else if (onBump != null)
               _QueueIconButton(
                 icon: Icons.arrow_upward,
@@ -281,21 +292,23 @@ class _DownloadStatus extends StatelessWidget {
   const _DownloadStatus({
     required this.progress,
     required this.failed,
+    this.playbackFailed = false,
     this.slotProgress,
   });
 
   final PlaybackAssetProgress progress;
   final bool failed;
+  final bool playbackFailed;
   final _SlotProgress? slotProgress;
 
   @override
   Widget build(BuildContext context) {
     if (failed) {
-      return const SizedBox(
+      return SizedBox(
         width: 112,
         child: Text(
-          '下载失败',
-          style: TextStyle(
+          playbackFailed ? '播放失败' : '下载失败',
+          style: const TextStyle(
             color: KiraColors.red,
             fontSize: 12,
             fontWeight: FontWeight.w900,
@@ -397,37 +410,38 @@ class _DownloadStatus extends StatelessWidget {
 }
 
 class _QueueRetryButton extends StatelessWidget {
-  const _QueueRetryButton({required this.onTap});
+  const _QueueRetryButton({required this.onTap, required this.playbackFailed});
 
   final VoidCallback? onTap;
+  final bool playbackFailed;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: '重试下载',
+      message: playbackFailed ? '重试播放' : '重试下载',
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(KiraRadii.md),
           child: Container(
-            height: 38,
+            height: Platform.isIOS ? 48 : 38,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               color: KiraColors.surface2,
               borderRadius: BorderRadius.circular(KiraRadii.md),
               border: Border.all(color: KiraColors.lineStrong),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.refresh, size: 18, color: KiraColors.cream),
-                SizedBox(width: 6),
+                const Icon(Icons.refresh, size: 18, color: KiraColors.cream),
+                const SizedBox(width: 6),
                 Text(
                   '重试',
                   style: TextStyle(
                     color: KiraColors.cream,
-                    fontSize: 13,
+                    fontSize: Platform.isIOS ? 16 : 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

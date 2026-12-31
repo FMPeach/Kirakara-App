@@ -446,6 +446,10 @@ class KirakaraShowFFI {
       _playbackFailed = _dylib.lookupFunction<IsBufferingNative, _IsBuffering>(
           'kirakara_android_playback_failed');
     } else {
+      if (_dylib.providesSymbol('show_host_playback_failed')) {
+        _playbackFailed = _dylib.lookupFunction<IsBufferingNative, _IsBuffering>(
+            'show_host_playback_failed');
+      }
       _setStageVisible =
           _dylib.lookupFunction<SetStageVisibleNative, _SetStageVisible>(
         'show_host_set_stage_visible',
@@ -675,12 +679,11 @@ class KirakaraShowFFI {
     _setCastOperation?.call(_handle, 0);
   }
 
-  static String _resourcePath(String name, String? executablePath) =>
-      File(executablePath ?? Platform.resolvedExecutable)
-          .parent
-          .uri
-          .resolve(Platform.isMacOS ? '../Resources/$name' : 'data/$name')
-          .toFilePath();
+  static String _resourcePath(String name, String? executablePath) {
+    final root = File(executablePath ?? Platform.resolvedExecutable).parent.uri;
+    if (Platform.isIOS) return root.resolve(name).toFilePath();
+    return root.resolve(Platform.isMacOS ? '../Resources/$name' : 'data/$name').toFilePath();
+  }
 
   static String fontDirectoryPath({String? executablePath}) =>
       _resourcePath('fonts', executablePath);
@@ -758,6 +761,9 @@ class KirakaraShowFFI {
   }
 
   static String _defaultDllPath() {
+    if (Platform.isIOS) {
+      return _resourcePath('Frameworks/KirakaraShow.framework/KirakaraShow', null);
+    }
     if (Platform.isMacOS) {
       return File(Platform.resolvedExecutable)
           .parent

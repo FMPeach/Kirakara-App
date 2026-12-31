@@ -94,7 +94,161 @@ class CastService extends ChangeNotifier {
   String? get mpegTsUrl => _mpegTsUrl;
   String? get lastError => _lastError;
 
+  static const _airPlay = MethodChannel('kirakara/airplay');
+  Timer? _airPlayTimeout;
+  int? _airPlayPlayerGeneration;
+  Future<void>? _airPlayStop;
+
+  Future<String?> _wifiAddress() async {
+    final addresses = await LanAddressResolver.detectIpv4Candidates().timeout(
+      const Duration(seconds: 3),
+      onTimeout: () => const [],
+    );
+    return addresses
+        .where((candidate) => candidate.interfaceName == 'en0')
+        .firstOrNull
+        ?.address;
+  }
+
+  Future<void> startAirPlay(KirakaraShowService showService) async {
+    if (!Platform.isIOS || _isEnabled) return;
+    final generation = ++_sessionGeneration;
+    _isEnabled = true;
+    _lastError = null;
+    _airPlayTimeout = Timer(const Duration(seconds: 60), () {
+      if (generation == _sessionGeneration) {
+        unawaited(_stopAirPlay('AirPlay 连接超时，请重新选择设备'));
+      }
+    });
+    notifyListeners();
+    try {
+      final address = await _wifiAddress();
+      if (generation != _sessionGeneration) return;
+      if (address == null) {
+        await _stopAirPlay('请连接有 IPv4 地址的 Wi-Fi 后重试');
+        return;
+      }
+      _activeShowService = showService;
+      final stream =
+          await _startNativeStream(showService, localAddress: address);
+      if (generation != _sessionGeneration) return;
+      _monitorAirPlay(stream, generation);
+      _airPlayPlayerGeneration = generation;
+      _airPlay.setMethodCallHandler(
+          (call) => _onAirPlayState(call, stream.port));
+      final accepted = await _airPlay.invokeMethod<bool>('start', {
+        'url': stream.toString(),
+        'generation': generation,
+        'hostHandle': showService.nativeHandleAddress,
+      }).timeout(const Duration(seconds: 5));
+      if (generation != _sessionGeneration) return;
+      if (accepted != true) {
+        _airPlayPlayerGeneration = null;
+        await _stopAirPlay('无法启动 AirPlay');
+      } else if (!isCasting) {
+        _state = CastState.searching;
+        notifyListeners();
+      }
+    } catch (error) {
+      if (generation != _sessionGeneration) return;
+      if (error is MissingPluginException) _airPlayPlayerGeneration = null;
+      await _stopAirPlay(
+          error is StateError ? error.message : '无法启动 AirPlay，请重试');
+    }
+  }
+
+  Future<void> _onAirPlayState(MethodCall call, int port) async {
+    final event = call.arguments;
+    if (call.method != 'state' ||
+        event is! Map ||
+        event['generation'] != _sessionGeneration ||
+        _airPlayPlayerGeneration != _sessionGeneration) {
+      return;
+    }
+    switch (event['state']) {
+      case 'playing':
+        if (!_airPlayPortActive(port)) {
+          await _stopAirPlay('投屏编码已停止');
+          return;
+        }
+        _airPlayTimeout?.cancel();
+        _state = CastState.casting;
+        notifyListeners();
+      case 'stopped':
+        await _stopAirPlay();
+      case 'failed':
+        final error = event['error'];
+        await _stopAirPlay(
+            error is String && error.isNotEmpty ? error : 'AirPlay 播放失败');
+    }
+  }
+
+  bool _airPlayPortActive(int port) {
+    try {
+      return _activeShowService?.castStreamPort == port;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _monitorAirPlay(Uri stream, int generation) {
+    _receiverMonitor = Timer(_receiverMonitorInterval, () async {
+      final address = await _wifiAddress();
+      if (generation != _sessionGeneration) return;
+      if (address != stream.host) {
+        await _stopAirPlay('Wi-Fi 连接已改变，请重新投屏');
+      } else if (!_airPlayPortActive(stream.port)) {
+        await _stopAirPlay('投屏编码已停止');
+      } else {
+        _monitorAirPlay(stream, generation);
+      }
+    });
+  }
+
+  Future<void> _stopAirPlay([String? message]) async {
+    if (!_isEnabled) return;
+    final pending = _airPlayStop;
+    if (pending != null) return pending;
+    final generation = ++_sessionGeneration;
+    _airPlayTimeout?.cancel();
+    _cancelReceiverMonitor();
+    _airPlay.setMethodCallHandler(null);
+    _airPlayStop = _releaseAirPlay();
+    await _airPlayStop;
+    if (generation != _sessionGeneration) return;
+    _airPlayStop = null;
+    if (_activeShowService != null || _airPlayPlayerGeneration != null) {
+      _state = CastState.idle;
+      _lastError = '无法确认投屏已停止，请再次关闭 AirPlay';
+      notifyListeners();
+      return;
+    }
+    _isEnabled = false;
+    _clearSession(message);
+  }
+
+  Future<void> _releaseAirPlay() async {
+    final generation = _airPlayPlayerGeneration;
+    if (generation != null) {
+      try {
+        await _airPlay.invokeMethod<void>('stop', {
+          'generation': generation,
+        }).timeout(const Duration(seconds: 3));
+        _airPlayPlayerGeneration = null;
+      } catch (error) {
+        debugPrint('停止 AirPlay 失败：$error');
+      }
+    }
+    try {
+      _stopNativeStream(_activeShowService);
+      if (_activeShowService?.castStreamPort == 0) _activeShowService = null;
+    } catch (error) {
+      debugPrint('停止投屏编码失败：$error');
+    }
+  }
+
   Future<void> enableCastMode() async {
+    if (Platform.isIOS) return;
     if (!_isEnabled) {
       _isEnabled = true;
       _lastError = null;
@@ -107,6 +261,7 @@ class CastService extends ChangeNotifier {
   Future<void> disableCastMode({
     KirakaraShowService? showService,
   }) async {
+    if (Platform.isIOS) return _stopAirPlay();
     _isEnabled = false;
     _cancelDiscovery();
     final generation = _discoveryGeneration;
@@ -117,6 +272,7 @@ class CastService extends ChangeNotifier {
   }
 
   Future<void> refreshDevices() async {
+    if (Platform.isIOS) return;
     if (!_isEnabled || _isDiscovering) return;
     final trace = diagnostics?.begin('search');
     _discoveryTrace = trace;
@@ -207,6 +363,7 @@ class CastService extends ChangeNotifier {
   }
 
   Future<DlnaDevice> addManualRenderer(String address) async {
+    if (Platform.isIOS) throw UnsupportedError('请使用 AirPlay 选择设备');
     final trace = diagnostics?.begin('manual');
     _isEnabled = true;
     _lastError = null;
@@ -238,6 +395,7 @@ class CastService extends ChangeNotifier {
     KirakaraShowService showService, {
     Future<void> Function()? closeStage,
   }) async {
+    if (Platform.isIOS) return;
     if (_state == CastState.searching) return;
     final trace = diagnostics?.begin('connect');
     var generation = _sessionGeneration;
@@ -288,8 +446,8 @@ class CastService extends ChangeNotifier {
       if (generation != _sessionGeneration) return;
       // The encoder can stop while we wait for the receiver's Play response.
       trace?.step('monitor');
-      if (trace != null && showService.castStreamPort == 0) {
-        trace.step('encoderStopped');
+      if ((trace != null || Platform.isMacOS) && showService.castStreamPort == 0) {
+        trace?.step('encoderStopped');
         throw StateError('投屏输出已停止');
       }
       _state = CastState.casting;
@@ -320,6 +478,7 @@ class CastService extends ChangeNotifier {
   Future<void> startMpegTsDebugStream(
     KirakaraShowService showService,
   ) async {
+    if (Platform.isIOS) return;
     _isEnabled = true;
     final stopped = _sessionGeneration + 1;
     await stopCast(showService: showService);
@@ -358,6 +517,7 @@ class CastService extends ChangeNotifier {
   }
 
   Future<void> stopCast({KirakaraShowService? showService}) async {
+    if (Platform.isIOS) return _stopAirPlay();
     final trace = diagnostics?.begin('stop');
     try {
       await _stopCast(showService, trace);
@@ -395,11 +555,13 @@ class CastService extends ChangeNotifier {
       } catch (error) {
         // A failed stop must not strand a live session without a monitor,
         // or leave a cancelled connection permanently in "searching".
-        var stillRunning = isCasting && _liveTrace != null;
+        var stillRunning = isCasting && _monitorNativePort;
         if (stillRunning) {
           try {
             stillRunning = service != null && service.castStreamPort != 0;
-            if (stillRunning) service?.setCastOperation(_liveTrace!.nativeId);
+            if (stillRunning && _liveTrace != null) {
+              service.setCastOperation(_liveTrace!.nativeId);
+            }
           } catch (_) {
             // Preserve the stop error. The monitor will recheck the port.
           }
@@ -467,6 +629,9 @@ class CastService extends ChangeNotifier {
     if (!started || port == 0) {
       throw StateError('当前设备无法启动投屏编码或局域网输出服务');
     }
+    if (Platform.isIOS) {
+      return Uri.http('$localAddress:$port', '/cast/stage.m3u8');
+    }
     return Uri.parse('http://$localAddress:$port/cast/stage.ts');
   }
 
@@ -482,8 +647,7 @@ class CastService extends ChangeNotifier {
   }
 
   Future<void> _pollReceiver(DlnaDevice device, int generation) async {
-    if (_receiverPollInFlight ||
-        generation != _sessionGeneration ||
+    if (generation != _sessionGeneration ||
         _state != CastState.casting ||
         _activeDevice?.id != device.id) {
       return;
@@ -503,7 +667,7 @@ class CastService extends ChangeNotifier {
         return;
       }
     }
-    if (!_receiverSupportsPolling) return;
+    if (!_receiverSupportsPolling || _receiverPollInFlight) return;
     _receiverPollInFlight = true;
     try {
       final transportState = await _controlPoint.getTransportState(device);
@@ -549,7 +713,7 @@ class CastService extends ChangeNotifier {
   }
 
   bool get _monitorNativePort =>
-      Platform.isAndroid || Platform.isWindows || _liveTrace != null;
+      Platform.isAndroid || Platform.isWindows || Platform.isMacOS || _liveTrace != null;
 
   void _finishRemoteDisconnect(int generation, String message, String reason,
       {Object? cause, StackTrace? stack}) {
@@ -579,6 +743,7 @@ class CastService extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (Platform.isIOS) unawaited(_stopAirPlay());
     _cancelDiscovery();
     _sessionGeneration++;
     _cancelReceiverMonitor();

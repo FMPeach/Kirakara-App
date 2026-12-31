@@ -22,7 +22,7 @@ class ImeController extends ChangeNotifier {
           ImeMode.english: EnglishImeEngine(),
           ImeMode.numeric: NumericImeEngine(),
           // Android uses the system IME in the same search field.
-          if (!Platform.isAndroid) ...{
+          if (!Platform.isAndroid && !Platform.isIOS) ...{
             ImeMode.pinyin: RimeImeEngine(),
             ImeMode.japaneseRomaji: MozcImeEngine(),
             ImeMode.handwriting: ZinniaHandwritingEngine(),
