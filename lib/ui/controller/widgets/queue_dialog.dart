@@ -50,6 +50,7 @@ class _QueueDialogState extends State<_QueueDialog> {
     return _KiraDialog(
       title: '点歌列表',
       width: Platform.isIOS ? 740 : 680,
+      scrollBody: false,
       child: SizedBox(
         height: 420,
         child: Column(
@@ -148,6 +149,18 @@ class _QueueDialogState extends State<_QueueDialog> {
     );
   }
 
+  static String _failureDetail(String error) {
+    final firstLine = error.split(RegExp(r'[\r\n]')).first;
+    final reason = firstLine.replaceFirstMapped(
+      RegExp(r'(下载连接失败|曲库服务器不可用|本地播放资源不存在)：.*'),
+      (match) => match[1]!,
+    );
+    return reason.replaceAll(
+      RegExp(r'(?:https?|file)://\S+', caseSensitive: false),
+      '媒体服务器',
+    );
+  }
+
   Widget _pendingList() {
     final items = _services.queueService.items;
     if (items.isEmpty) return const _QueueEmpty(message: '队列为空，去点一首歌吧');
@@ -158,11 +171,10 @@ class _QueueDialogState extends State<_QueueDialog> {
       itemBuilder: (context, index) {
         final item = items[index];
         final progress = _services.assetCache.progressForSong(item.song);
-        final failure = _services.queueService.failureFor(item.id);
+        final failure = _services.queueService.itemFailure(item.id);
         final failed = failure != null || progress.hasFailed;
-        final detail = Platform.isIOS && failed
-            ? (failure ?? progress.errorMessage)
-                ?.replaceAll(RegExp(r'https?://\S+'), '媒体服务器')
+        final detail = failed && (Platform.isIOS || Platform.isMacOS)
+            ? _failureDetail(failure?.message ?? progress.errorMessage ?? '下载失败')
             : null;
         return _QueueItemRow(
           key: ValueKey(item.id),
@@ -178,6 +190,7 @@ class _QueueDialogState extends State<_QueueDialog> {
             isCurrent: false,
           ),
           failed: failed,
+          playbackFailed: failure?.playback ?? false,
           onRetry:
               failed ? () => widget.controller._retryQueueItem(item) : null,
           onBump: failed

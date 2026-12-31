@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cwctype>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -17,6 +18,29 @@
 #include "utils.h"
 
 namespace {
+
+// Closing the main window may tear down the Flutter engine without calling
+// State.dispose. Only retire journals belonging to this normally exiting PID.
+void CloseCastJournals() noexcept {
+  try {
+    wchar_t base[1024]{};
+    const auto n = GetEnvironmentVariableW(L"LOCALAPPDATA", base, 1024);
+    if (!n || n >= 1024) return;
+    wchar_t pid[9]{};
+    swprintf_s(pid, L"%08lX", GetCurrentProcessId());
+    const auto dir = std::filesystem::path(base) / L"Kirakara" / L"CastDiagnostics";
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+      const auto path = entry.path();
+      const auto id = path.stem().wstring();
+      if (id.size() == 16 && id.compare(0, 8, pid) == 0 &&
+          id.find_first_not_of(L"0123456789ABCDEF") == std::wstring::npos &&
+          (path.extension() == L".app" || path.extension() == L".show")) {
+        DeleteFileW(path.c_str());
+      }
+    }
+  } catch (...) {}
+}
 
 constexpr wchar_t kLegacyCacheDirectoryPrefix[] = L"kirakara_cache_";
 constexpr wchar_t kSessionDirectoryPrefix[] = L"session_";
@@ -338,6 +362,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Delete once more outside Dart so a late native release cannot strand a
   // session cache on the system drive.
   CleanupCurrentProcessCacheDirectory();
+  CloseCastJournals();
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

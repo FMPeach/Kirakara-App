@@ -186,28 +186,25 @@ class _Controls extends StatelessWidget {
   }
 
   Widget _transport(PlaybackState state) {
+    final hasSong = state.currentItem != null;
+    final playing = hasSong && state.isPlaying;
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      _button('重唱', Icons.replay_rounded, playback.replay),
+      _button('重唱', Icons.replay_rounded, hasSong ? playback.replay : null),
       const SizedBox(width: 26),
       IconButton.filled(
-        tooltip: state.isPlaying ? '暂停  Space' : '播放  Space',
-        onPressed: playback.togglePlayPause,
+        tooltip: playing ? '暂停  Space' : '播放  Space',
+        onPressed: hasSong ? playback.togglePlayPause : null,
         style: IconButton.styleFrom(
           backgroundColor: _cream,
           foregroundColor: const Color(0xff141314),
           fixedSize: const Size.square(68),
         ),
         iconSize: 36,
-        icon: Icon(
-            state.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+        icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
       ),
       const SizedBox(width: 26),
-      _button(
-          '切歌',
-          Icons.skip_next_rounded,
-          state.upNext == null
-              ? null
-              : () => playback.next(requestedByUser: true)),
+      _button('切歌', Icons.skip_next_rounded,
+          () => playback.next(requestedByUser: true)),
     ]);
   }
 
@@ -219,7 +216,10 @@ class _Controls extends StatelessWidget {
           playback.toggleMute),
       _button('减小音量', Icons.remove,
           volume > 0 ? () => playback.changeVolumeBy(-6) : null),
-      SizedBox(width: 58, child: Text('$volume%', textAlign: TextAlign.center)),
+      ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 58),
+        child: Text('$volume%', textAlign: TextAlign.center),
+      ),
       _button('增大音量', Icons.add,
           volume < 100 ? () => playback.changeVolumeBy(6) : null),
       const SizedBox(width: 20),

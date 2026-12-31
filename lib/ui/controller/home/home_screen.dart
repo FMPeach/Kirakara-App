@@ -46,73 +46,79 @@ class _LeftPane extends StatelessWidget {
                   borderRadius: BorderRadius.circular(KiraRadii.lg),
                   border: Border.all(color: KiraColors.lineStrong),
                 ),
-                child: Center(
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: castActive
-                        ? Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              _CastStagePlaceholder(castService: castService),
-                              previewInfo,
-                            ],
-                          )
-                        : StagePreviewHost(
-                            key: previewKey,
-                            playbackService: playbackService,
-                            stageRenderer: stageRenderer,
-                            overlays: [
-                              if (onExpand != null)
-                                GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onDoubleTap: onExpand,
-                                ),
-                              if (!state.isPlaying)
-                                Center(
-                                  child: FilledButton(
-                                    onPressed: playbackService.play,
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor:
-                                          const Color(0xeb1d2028),
-                                      foregroundColor: KiraColors.cream,
-                                      shape: const CircleBorder(
-                                        side: BorderSide(
-                                          color: Color(0x3dffffff),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (onExpand != null)
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onDoubleTap: onExpand,
+                        ),
+                      ),
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: castActive
+                          ? Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                _CastStagePlaceholder(castService: castService),
+                                previewInfo,
+                              ],
+                            )
+                          : StagePreviewHost(
+                              key: previewKey,
+                              playbackService: playbackService,
+                              stageRenderer: stageRenderer,
+                              overlays: [
+                                if (!state.isPlaying)
+                                  Center(
+                                    child: FilledButton(
+                                      onPressed: playbackService.play,
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            const Color(0xeb1d2028),
+                                        foregroundColor: KiraColors.cream,
+                                        shape: const CircleBorder(
+                                          side: BorderSide(
+                                            color: Color(0x3dffffff),
+                                          ),
+                                        ),
+                                        fixedSize: const Size(116, 116),
+                                      ),
+                                      child: const Icon(
+                                        Icons.play_arrow,
+                                        size: 54,
+                                      ),
+                                    ),
+                                  ),
+                                previewInfo,
+                                if (onExpand != null)
+                                  Positioned(
+                                    right: 16,
+                                    bottom: 16,
+                                    child: IconButton.filled(
+                                      tooltip: '全屏预览  F',
+                                      icon: const Icon(Icons.fullscreen),
+                                      iconSize: 38,
+                                      style: IconButton.styleFrom(
+                                        minimumSize: Platform.isIOS
+                                            ? const Size.square(84)
+                                            : null,
+                                        backgroundColor: Colors.black45,
+                                        foregroundColor: Colors.white,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
                                         ),
                                       ),
-                                      fixedSize: const Size(116, 116),
-                                    ),
-                                    child: const Icon(
-                                      Icons.play_arrow,
-                                      size: 54,
+                                      onPressed: onExpand,
                                     ),
                                   ),
-                                ),
-                              previewInfo,
-                              if (onExpand != null)
-                                Positioned(
-                                  right: 16,
-                                  bottom: 16,
-                                  child: IconButton.filled(
-                                    tooltip: '全屏预览  F',
-                                    icon: const Icon(Icons.fullscreen),
-                                    iconSize: 38,
-                                    style: IconButton.styleFrom(
-                                      minimumSize: Platform.isIOS
-                                          ? const Size.square(84)
-                                          : null,
-                                      backgroundColor: Colors.black45,
-                                      foregroundColor: Colors.white,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                    ),
-                                    onPressed: onExpand,
-                                  ),
-                                ),
-                            ],
-                          ),
-                  ),
+                              ],
+                            ),
+                    ),
+                  ],
                 ),
               ),
             ),

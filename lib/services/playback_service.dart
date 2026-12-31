@@ -176,11 +176,11 @@ class PlaybackService extends ChangeNotifier {
     setCurrent(item, startPlaying: startPlaying);
   }
 
-  void failCurrent(String error) {
+  void failCurrent(String error, {bool playback = false}) {
     final item = _state.currentItem;
     if (item == null) return;
     _startedItemId = null;
-    _queueService.retainFailed(item, error);
+    _queueService.retainFailed(item, error, playback: playback);
     next();
   }
 

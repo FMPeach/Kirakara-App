@@ -456,6 +456,10 @@ class KirakaraShowService extends ChangeNotifier {
         return;
       }
       if (!loaded) {
+        if (_isApple) {
+          _failCurrentPreparation(item, generation, '播放资源无法载入');
+          return;
+        }
         throw PlaybackAssetDownloadException(
           songId: item.song.id,
           message: '播放资源无法载入',
@@ -602,7 +606,7 @@ class KirakaraShowService extends ChangeNotifier {
       return;
     }
     if (state.isPlaying && ffi.playbackFailed) {
-      _playbackService.failCurrent('媒体解码或音频输出失败');
+      _playbackService.failCurrent('媒体解码或音频输出失败', playback: _isApple);
       return;
     }
     if (state.isPlaying && engineState == 1 &&
@@ -660,6 +664,8 @@ class KirakaraShowService extends ChangeNotifier {
     );
   }
 
+  void setCastOperation(int id) => _ffi?.setCastOperation(id);
+
   bool startCastStream(int port) {
     return _ffi?.startCastStream(port) ?? false;
   }
@@ -714,6 +720,8 @@ class KirakaraShowService extends ChangeNotifier {
     _showLoadingGeneration = generation;
     _setShowLoading(true);
   }
+
+  bool get _isApple => Platform.isIOS || Platform.isMacOS;
 
   Future<bool> _runNativeLoad(
     KirakaraShowFFI ffi, {
@@ -785,14 +793,28 @@ class KirakaraShowService extends ChangeNotifier {
       }
       var loaded = path.isNotEmpty && await loadVideo(path);
       if (!loaded &&
-          (Platform.isMacOS || Platform.isIOS || Platform.isAndroid) &&
+          (_isApple || Platform.isAndroid) &&
           _isHttpPath(videoPath) &&
           generation == _prepareGeneration &&
           _started &&
           cache != null &&
           song != null) {
         _waitingForAssets = generation;
-        await cache.ensureSongAssets(song);
+        try {
+          await cache.ensureSongAssets(song);
+        } on PlaybackAssetDownloadException catch (error) {
+          if (!_isApple) rethrow;
+          if (_waitingForAssets == generation) _waitingForAssets = null;
+          final item = _playbackService.state.currentItem;
+          if (item == null || !_isCurrentPreparation(item, generation)) {
+            return false;
+          }
+          _finishShowLoading(item.id, generation);
+          if (generation == _prepareGeneration && _isCurrentItem(item)) {
+            _playbackService.failCurrent(error.toString());
+          }
+          return false;
+        }
         if (_waitingForAssets == generation) _waitingForAssets = null;
         if (generation != _prepareGeneration || !_started) return false;
         for (final asset in song.assets) {
@@ -831,7 +853,7 @@ class KirakaraShowService extends ChangeNotifier {
   ) {
     if (!_isCurrentPreparation(item, generation)) return;
     _finishShowLoading(item.id, generation);
-    _playbackService.failCurrent(error);
+    _playbackService.failCurrent(error, playback: _isApple);
   }
 
   void _setShowLoading(bool value) {

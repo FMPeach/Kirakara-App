@@ -15,7 +15,9 @@ import '../services/bilibili_account_service.dart';
 import '../services/bilibili_resolver.dart';
 import '../services/audience_overlay_service.dart';
 import '../services/cast_service.dart';
+import '../services/cast_diagnostics.dart';
 import '../services/display_manager.dart';
+import '../services/native_window_service.dart';
 import '../services/kirakara_show_ffi.dart';
 import '../services/kirakara_show_service.dart';
 import '../services/lan_server.dart';
@@ -151,11 +153,23 @@ class _KirakaraAppState extends State<KirakaraApp> {
       slotManager: _slotManager,
       bufferingHudEnabled: () => settingsService.audienceOverlay.actionEnabled,
     )..start(engine: widget.androidShow);
+    final stageHostHandle =
+        Platform.isIOS ? kirakaraShowService.nativeHandleAddress : 0;
     displayManager = DisplayManager(
-      supportsIndependentStage: !Platform.isAndroid &&
-          (!Platform.isIOS || kirakaraShowService.nativeHandleAddress != 0),
+      nativeWindowService: NativeWindowService(stageHostHandle: stageHostHandle),
+      supportsIndependentStage:
+          !Platform.isAndroid && (!Platform.isIOS || stageHostHandle != 0),
     );
     castService = CastService();
+    if (Platform.isWindows) castService.diagnostics = CastDiagnostics();
+    if (Platform.isMacOS && widget.settingsFilePath != null) {
+      castService.diagnostics = CastDiagnostics(
+        directory: Directory(p.join(
+          p.dirname(widget.settingsFilePath!),
+          'CastDiagnostics',
+        )),
+      );
+    }
     lanServer = LanServer(
       queueService: queueService,
       searchService: searchService,
@@ -181,7 +195,13 @@ class _KirakaraAppState extends State<KirakaraApp> {
       displayManager.addListener(_syncDisplayOutput);
       displayManager.startHotPlugDetection();
       if (Platform.isIOS) {
+        kirakaraShowService.setFramePolling(
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+        );
         _displayLifecycle = AppLifecycleListener(
+          onStateChange: (state) => kirakaraShowService.setFramePolling(
+            state == AppLifecycleState.resumed,
+          ),
           onResume: displayManager.detectDisplays,
         );
       }
@@ -218,7 +238,9 @@ class _KirakaraAppState extends State<KirakaraApp> {
   }
 
   void _syncDisplayOutput() {
-    if (displayManager.mode == DisplayMode.previewWindow) return;
+    if (!Platform.isIOS && displayManager.mode == DisplayMode.previewWindow) {
+      return;
+    }
     final stageDisplay = displayManager.mode == DisplayMode.dualScreen
         ? displayManager.stageDisplay
         : null;
@@ -241,7 +263,6 @@ class _KirakaraAppState extends State<KirakaraApp> {
     if (!mounted) return;
     // 投屏占用时不抢
     if (castService.isEnabled || castService.state != CastState.idle) return;
-    if (displayManager.requiresStageSelection) return;
     await displayManager.openStageWindow(preview: false);
   }
 
@@ -251,6 +272,9 @@ class _KirakaraAppState extends State<KirakaraApp> {
     _androidSession?.dispose();
     _audienceOverlay.dispose();
     castService.dispose();
+    if (Platform.isIOS && displayManager.mode == DisplayMode.dualScreen) {
+      kirakaraShowService.setStageWindowVisible(false);
+    }
     unawaited(kirakaraShowService.dispose());
     playedHistoryService.dispose();
     playbackService.disposeService();

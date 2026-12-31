@@ -5,7 +5,7 @@ import '../domain/song.dart';
 
 class QueueService extends ChangeNotifier {
   final List<QueueItem> _items = [];
-  final Map<String, String> _failures = {};
+  final Map<String, ({String message, bool playback})> _failures = {};
   int _sequence = 0;
 
   List<QueueItem> get items => List.unmodifiable(_items);
@@ -17,7 +17,9 @@ class QueueService extends ChangeNotifier {
   }
 
   bool isFailed(String itemId) => _failures.containsKey(itemId);
-  String? failureFor(String itemId) => _failures[itemId];
+  String? failureFor(String itemId) => _failures[itemId]?.message;
+  ({String message, bool playback})? itemFailure(String itemId) =>
+      _failures[itemId];
 
   QueueItem addSong(Song song, {String requestedBy = '本机'}) {
     final item = QueueItem(
@@ -78,17 +80,17 @@ class QueueService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void retainFailed(QueueItem item, String error) {
+  void retainFailed(QueueItem item, String error, {bool playback = false}) {
     if (!_items.any((candidate) => candidate.id == item.id)) {
       _items.insert(0, item);
     }
-    _failures[item.id] = error;
+    _failures[item.id] = (message: error, playback: playback);
     notifyListeners();
   }
 
   void markFailed(String id, String error) {
     if (!_items.any((item) => item.id == id)) return;
-    _failures[id] = error;
+    _failures[id] = (message: error, playback: false);
     notifyListeners();
   }
 

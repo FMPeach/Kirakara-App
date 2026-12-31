@@ -34,6 +34,7 @@ class StageTextureController {
   int? _hostHandle;
   StagePresentationAttachment? _attachment;
   Future<StagePresentationAttachment?>? _pendingAttach;
+  int _attachGeneration = 0;
   Map<String, Object?>? _lastGeometry;
 
   VoidCallback? onPreviewSurfaceInvalidated;
@@ -53,11 +54,12 @@ class StageTextureController {
     if (hostHandle == 0) {
       return Future<StagePresentationAttachment?>.value(null);
     }
+    _attachGeneration++;
+    final pending = _pendingAttach;
+    if (_hostHandle == hostHandle && pending != null) return pending;
     if (_hostHandle == hostHandle && _attachment != null) {
       return Future<StagePresentationAttachment?>.value(_attachment);
     }
-    final pending = _pendingAttach;
-    if (_hostHandle == hostHandle && pending != null) return pending;
 
     final previousHostHandle = _hostHandle;
     final previousAttachment = _attachment;
@@ -136,6 +138,12 @@ class StageTextureController {
   }
 
   Future<void> setActive(bool active) async {
+    final pending = _pendingAttach;
+    if (!active && pending != null) {
+      final generation = _attachGeneration;
+      await pending;
+      if (generation != _attachGeneration) return;
+    }
     final attachment = _attachment;
     if (attachment == null) return;
     try {
@@ -186,6 +194,12 @@ class StageTextureController {
   }
 
   Future<void> detach() async {
+    final pending = _pendingAttach;
+    if (pending != null) {
+      final generation = _attachGeneration;
+      await pending;
+      if (generation != _attachGeneration) return;
+    }
     final attachment = _attachment;
     _attachment = null;
     _lastGeometry = null;

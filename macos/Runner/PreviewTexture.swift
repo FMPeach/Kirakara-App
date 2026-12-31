@@ -26,6 +26,24 @@ final class ShowHostLibrary {
       return cached
     }
 
+    guard let symbol = resolveSymbol("show_host_copy_preview") else { return nil }
+    let fn = unsafeBitCast(symbol, to: ShowHostCopyPreviewFn.self)
+    copyPreviewFn = fn
+    return fn
+  }
+
+  #if os(iOS)
+  func audienceCleanup(for host: UnsafeMutableRawPointer) -> (() -> Void)? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let symbol = resolveSymbol("show_host_set_stage_visible") else { return nil }
+    typealias SetVisible = @convention(c) (UnsafeMutableRawPointer?, Bool) -> Void
+    let setVisible = unsafeBitCast(symbol, to: SetVisible.self)
+    return { setVisible(host, false) }
+  }
+  #endif
+
+  private func resolveSymbol(_ name: String) -> UnsafeMutableRawPointer? {
     if libraryHandle == nil {
       #if os(iOS)
       let candidatePaths = ["@executable_path/Frameworks/KirakaraShow.framework/KirakaraShow"]
@@ -51,21 +69,10 @@ final class ShowHostLibrary {
       }
     }
 
-    var symbol: UnsafeMutableRawPointer?
-    if let handle = libraryHandle {
-      symbol = dlsym(handle, "show_host_copy_preview")
+    if let handle = libraryHandle, let symbol = dlsym(handle, name) {
+      return symbol
     }
-    if symbol == nil {
-      symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "show_host_copy_preview")
-    }
-
-    guard let resolvedSymbol = symbol else {
-      return nil
-    }
-
-    let fn = unsafeBitCast(resolvedSymbol, to: ShowHostCopyPreviewFn.self)
-    copyPreviewFn = fn
-    return fn
+    return dlsym(UnsafeMutableRawPointer(bitPattern: -2), name)
   }
 }
 
@@ -117,8 +124,8 @@ final class PreviewTexture: NSObject, FlutterTexture {
     let source = DispatchSource.makeTimerSource(queue: pollQueue)
     source.schedule(
       deadline: .now(),
-      repeating: .milliseconds(33),
-      leeway: .milliseconds(4)
+      repeating: .nanoseconds(1_000_000_000 / 60),
+      leeway: .milliseconds(2)
     )
     source.setEventHandler { [weak self] in
       self?.pollFrame()
@@ -164,7 +171,7 @@ final class PreviewTexture: NSObject, FlutterTexture {
       let buffer = unmanaged.takeRetainedValue()
 
       stateLock.lock()
-      if stopped {
+      if stopped || latestBuffer === buffer {
         stateLock.unlock()
         return
       }

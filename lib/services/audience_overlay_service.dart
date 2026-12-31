@@ -72,7 +72,12 @@ class AudienceOverlayService {
   }
 
   Future<void> _refreshNetwork() async {
-    await lan.refreshAddress();
+    try {
+      await lan.refreshAddress();
+    } catch (error) {
+      debugPrint('LAN address refresh failed: $error');
+      return;
+    }
     // An unchanged address still confirms the image for the new OS event.
     _sync();
   }

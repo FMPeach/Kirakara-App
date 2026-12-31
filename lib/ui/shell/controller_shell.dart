@@ -1,9 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter/widgets.dart';
 
 import '../screens/controller_screen.dart';
-import '../widgets/kira_design_canvas.dart';
 import 'controller_services.dart';
 
 class ControllerShell extends StatelessWidget {
@@ -16,7 +13,7 @@ class ControllerShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = ControllerScreen(
+    return ControllerScreen(
       searchService: services.searchService,
       queueService: services.queueService,
       playbackService: services.playbackService,
@@ -31,8 +28,5 @@ class ControllerShell extends StatelessWidget {
       lanServer: services.lanServer,
       stageRenderer: services.stageRenderer,
     );
-    return Platform.isIOS
-        ? KiraDesignCanvas.fitController(context, controller)
-        : controller;
   }
 }

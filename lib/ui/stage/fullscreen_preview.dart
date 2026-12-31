@@ -80,7 +80,9 @@ class _FullscreenPreviewState extends State<FullscreenPreview> {
     if (_covered || event is KeyUpEvent) return KeyEventResult.ignored;
     _show();
     if (event.logicalKey == LogicalKeyboardKey.space) {
-      if (event is KeyDownEvent) widget.playback.togglePlayPause();
+      if (event is KeyDownEvent && widget.playback.state.currentItem != null) {
+        widget.playback.togglePlayPause();
+      }
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;

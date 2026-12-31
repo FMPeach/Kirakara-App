@@ -94,11 +94,7 @@ class _KirakaraGpuStageWidgetState extends State<_KirakaraGpuStageWidget> {
     final attachment = await widget.textureController.attach(
       widget.showService.nativeHandleAddress,
     );
-    if (!mounted) {
-      await _releaseTexture();
-      return;
-    }
-    if (attachment == null) return;
+    if (!mounted || attachment == null) return;
     setState(() => _attachment = attachment);
     if (attachment.isComposed) {
       // Let the transparent slot publish its physical bounds before Show can

@@ -17,6 +17,8 @@ import '../../domain/song.dart';
 import '../../engine/stage_renderer.dart';
 import '../../services/bilibili_account_service.dart';
 import '../../services/cast_service.dart';
+import '../../services/app_info_service.dart';
+import '../../services/cast_diagnostics.dart';
 import '../../services/dlna/dlna_device.dart';
 import '../../services/display_manager.dart';
 import '../../services/kirakara_show_service.dart';
@@ -107,6 +109,18 @@ class _ControllerScreenState extends State<ControllerScreen> {
   @override
   void initState() {
     super.initState();
+    final diagnostics = widget.castService.diagnostics;
+    if (diagnostics != null) {
+      diagnostics.onReport = _showCastReport;
+      final previous = diagnostics.recover();
+      unawaited(const AppInfoService().version().then<void>(
+          (version) => diagnostics.version = version,
+          onError: (_) {}));
+      if (previous != null) {
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _showCastReport(previous));
+      }
+    }
     _startLanServer();
     _loadControllerFullscreenState();
     widget.displayManager.addListener(_checkPreviewOutput);
@@ -301,8 +315,7 @@ class _ControllerScreenState extends State<ControllerScreen> {
                   isBuffering: widget.kirakaraShowService.isBuffering,
                   showSearch: _browseMode == null,
                   controllerFullscreen: _controllerFullscreen,
-                  isCasting: widget.castService.isCasting ||
-                      widget.displayManager.mode == DisplayMode.dualScreen,
+                  isCasting: widget.castService.isCasting,
                   announcementMotion:
                       widget.displayManager.mode == DisplayMode.dualScreen
                           ? _AnnouncementMotion.lowMotionHardCut
@@ -396,7 +409,12 @@ class _ControllerScreenState extends State<ControllerScreen> {
   Widget _controllerBody({required Widget child}) {
     // Desktop dialogs use window coordinates. On Android the whole navigator
     // is already inside the canvas, including its dialog routes.
-    if (context.findAncestorWidgetOfExactType<KiraDesignCanvas>() == null) {
+    if (Platform.isIOS) {
+      child = KiraDesignCanvas(
+        child: MediaQuery.withNoTextScaling(child: child),
+      );
+    } else if (context.findAncestorWidgetOfExactType<KiraDesignCanvas>() ==
+        null) {
       return KiraDesignCanvas(child: child);
     }
     return PopScope(
@@ -690,27 +708,61 @@ class _ControllerScreenState extends State<ControllerScreen> {
     });
   }
 
-  void _showCastDialog() {
-    if (widget.displayManager.usesAppleDisplays) {
-      unawaited(widget.displayManager.detectDisplays());
-    }
-    _showControllerDialog<void>(
-      builder: (context) => _OutputDialog(
-        displayManager: widget.displayManager,
-        castService: widget.castService,
-        onCastChanged: _setCastModeEnabled,
-        onDisplaySelected: _selectStageDisplay,
-        onCastDevicePressed: _toggleCastDevice,
-      ),
-    );
+  void _showCastReport(CastReport report) {
+    if (!mounted) return;
+    unawaited(_showControllerDialog<void>(
+        builder: (context) => AlertDialog(
+              backgroundColor: KiraColors.surface,
+              title: Text(report.title,
+                  style: const TextStyle(color: KiraColors.cream)),
+              content: SingleChildScrollView(
+                  child: SelectableText(report.details,
+                      style: const TextStyle(
+                          color: KiraColors.text, fontSize: 15, height: 1.55))),
+              actions: [
+                TextButton(
+                    onPressed: () => Clipboard.setData(ClipboardData(
+                        text: '${report.title}\n${report.details}')),
+                    child: const Text('复制诊断')),
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('关闭')),
+              ],
+            )));
   }
+
+  bool _outputDialogOpen = false;
+
+  Future<void> _showCastDialog() async {
+    if (_outputDialogOpen) return;
+    _outputDialogOpen = true;
+    try {
+      if (widget.displayManager.usesAppleDisplays) {
+        unawaited(widget.displayManager.detectDisplays());
+      }
+      await _showControllerDialog<void>(
+        builder: (context) => _OutputDialog(
+          displayManager: widget.displayManager,
+          castService: widget.castService,
+          onCastChanged: _setCastModeEnabled,
+          onDisplaySelected: _selectStageDisplay,
+          onCastDevicePressed: _toggleCastDevice,
+        ),
+      );
+    } finally {
+      _outputDialogOpen = false;
+    }
+  }
+
+  Future<void> _closeStageOutput() => widget.displayManager.closeStageWindow();
 
   Future<void> _selectStageDisplay(DisplayInfo? display) async {
     final manager = widget.displayManager;
     if (display == null) {
-      await manager.closeStageWindow();
+      await _closeStageOutput();
       return;
     }
+    if (!manager.stageDisplays.any((d) => d.id == display.id)) return;
     if (widget.castService.isEnabled ||
         widget.castService.state != CastState.idle) {
       await widget.castService.disableCastMode(
@@ -732,17 +784,34 @@ class _ControllerScreenState extends State<ControllerScreen> {
       );
       return;
     }
-    if (_hasStageOutput) await widget.displayManager.closeStageWindow();
-    // Discovery remains active for 40 seconds, but enabling wireless output
-    // must not keep the whole output dialog in its short-operation busy state.
-    unawaited(widget.castService.enableCastMode());
+    final trace = widget.castService.diagnostics?.begin('switch');
+    try {
+      if (_hasStageOutput) {
+        trace?.step('stage');
+        await _closeStageOutput();
+      }
+      // Discovery outlives the switch operation and owns its own journal.
+      unawaited(widget.castService
+          .enableCastMode()
+          .catchError((Object error, StackTrace stack) {
+        final search = widget.castService.diagnostics?.begin('search');
+        search?.fail(error, stack);
+        search?.close();
+        if (search == null) debugPrintStack(stackTrace: stack);
+      }));
+    } catch (error, stack) {
+      trace?.fail(error, stack);
+      if (trace == null) rethrow;
+    } finally {
+      trace?.close();
+    }
   }
 
   Future<void> _toggleCastDevice(DlnaDevice device) async {
-    if (_hasStageOutput) await widget.displayManager.closeStageWindow();
     await widget.castService.connectToDevice(
       device,
       widget.kirakaraShowService,
+      closeStage: _hasStageOutput ? _closeStageOutput : null,
     );
   }
 

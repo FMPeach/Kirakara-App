@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:xml/xml.dart';
 
+import '../cast_diagnostics.dart';
 import 'dlna_device.dart';
 import 'dlna_http_client.dart';
 
@@ -53,6 +54,7 @@ class DlnaControlPoint {
       // A stopped or freshly booted renderer may reject a redundant Stop.
     }
 
+    CastOperation.current?.step('uri');
     final metadata = buildDidlMetadata(
       streamUri,
       title: title,
@@ -82,6 +84,7 @@ class DlnaControlPoint {
         },
       );
     }
+    CastOperation.current?.step('play');
     await _invoke(
       device,
       device.avTransport,

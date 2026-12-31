@@ -5,11 +5,13 @@ class _KiraDialog extends StatelessWidget {
     required this.title,
     required this.child,
     this.width = 430,
+    this.scrollBody = true,
   });
 
   final String title;
   final Widget child;
   final double width;
+  final bool scrollBody;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +52,9 @@ class _KiraDialog extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               if (Platform.isIOS)
-                Flexible(child: SingleChildScrollView(child: child))
+                Flexible(
+                  child: scrollBody ? SingleChildScrollView(child: child) : child,
+                )
               else
                 child,
             ],
@@ -83,6 +87,7 @@ class _QueueItemRow extends StatelessWidget {
     required this.isCurrent,
     required this.progress,
     required this.failed,
+    this.playbackFailed = false,
     this.slotProgress,
     this.onRetry,
     this.onAdd,
@@ -97,6 +102,7 @@ class _QueueItemRow extends StatelessWidget {
   final bool isCurrent;
   final PlaybackAssetProgress? progress;
   final bool failed;
+  final bool playbackFailed;
   final _SlotProgress? slotProgress;
   final VoidCallback? onRetry;
   final VoidCallback? onAdd;
@@ -106,7 +112,7 @@ class _QueueItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showFailureDetail = Platform.isIOS && failed;
+    final showFailureDetail = failed && (Platform.isIOS || Platform.isMacOS);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -215,6 +221,7 @@ class _QueueItemRow extends StatelessWidget {
                 progress: progress!,
                 slotProgress: slotProgress,
                 failed: failed,
+                playbackFailed: playbackFailed,
               ),
             const SizedBox(width: 10),
             if (onAdd != null) ...[
@@ -222,7 +229,7 @@ class _QueueItemRow extends StatelessWidget {
               const SizedBox(width: 6),
             ],
             if (onRetry != null)
-              _QueueRetryButton(onTap: onRetry)
+              _QueueRetryButton(onTap: onRetry, playbackFailed: playbackFailed)
             else if (onBump != null)
               _QueueIconButton(
                 icon: Icons.arrow_upward,
@@ -285,11 +292,13 @@ class _DownloadStatus extends StatelessWidget {
   const _DownloadStatus({
     required this.progress,
     required this.failed,
+    this.playbackFailed = false,
     this.slotProgress,
   });
 
   final PlaybackAssetProgress progress;
   final bool failed;
+  final bool playbackFailed;
   final _SlotProgress? slotProgress;
 
   @override
@@ -298,7 +307,7 @@ class _DownloadStatus extends StatelessWidget {
       return SizedBox(
         width: 112,
         child: Text(
-          Platform.isIOS ? '播放失败' : '下载失败',
+          playbackFailed ? '播放失败' : '下载失败',
           style: const TextStyle(
             color: KiraColors.red,
             fontSize: 12,
@@ -401,14 +410,15 @@ class _DownloadStatus extends StatelessWidget {
 }
 
 class _QueueRetryButton extends StatelessWidget {
-  const _QueueRetryButton({required this.onTap});
+  const _QueueRetryButton({required this.onTap, required this.playbackFailed});
 
   final VoidCallback? onTap;
+  final bool playbackFailed;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: Platform.isIOS ? '重试播放' : '重试下载',
+      message: playbackFailed ? '重试播放' : '重试下载',
       child: Material(
         color: Colors.transparent,
         child: InkWell(

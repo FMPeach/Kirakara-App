@@ -4,13 +4,11 @@ class KiraDesignCanvas extends StatelessWidget {
   const KiraDesignCanvas({
     super.key,
     required this.child,
-    this.size = stageSize,
   });
 
   static const Size stageSize = Size(1920, 1080);
 
   final Widget child;
-  final Size size;
 
   /// Fit the route stack as a whole so dialogs and popups use the same
   /// coordinates as the controller. Consume system insets before scaling.
@@ -43,28 +41,16 @@ class KiraDesignCanvas extends StatelessWidget {
     );
   }
 
-  static Widget fitController(BuildContext context, Widget controller) {
-    final window = MediaQuery.of(context);
-    final available = window.size;
-    final fit = applyBoxFit(BoxFit.contain, stageSize, available);
-    final size = available.isEmpty
-        ? stageSize
-        : available / (fit.destination.width / stageSize.width);
-    return KiraDesignCanvas(
-      size: size,
-      child: MediaQuery(
-        data: window.copyWith(size: size, textScaler: TextScaler.noScaling),
-        child: controller,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Center(
       child: FittedBox(
         fit: BoxFit.contain,
-        child: SizedBox.fromSize(size: size, child: child),
+        child: SizedBox(
+          width: stageSize.width,
+          height: stageSize.height,
+          child: child,
+        ),
       ),
     );
   }

@@ -91,7 +91,7 @@ class DisplayManager extends ChangeNotifier {
   bool _stagePreviewVisible = false;
   String? _selectedStageDisplayId;
   DisplayInfo? _disconnectedStageDisplay;
-  bool _autoOpenOnAttach = true;
+  bool _autoOpenMac = true;
 
   // ── 热插拔检测 ─────────────────────────────────────────────────
   Timer? _hotPlugDebounce;
@@ -108,9 +108,7 @@ class DisplayManager extends ChangeNotifier {
       ));
   bool get usesAppleDisplays => Platform.isMacOS || Platform.isIOS;
   bool get requiresStageSelection =>
-      usesAppleDisplays &&
-      _disconnectedStageDisplay == null &&
-      stageDisplays.length > 1;
+      usesAppleDisplays && stageDisplays.length > 1;
   DisplayMode get mode => _mode;
   bool get hasPhysicalStageDisplay => stageDisplays.isNotEmpty;
   bool get stagePreviewVisible => _stagePreviewVisible;
@@ -155,8 +153,9 @@ class DisplayManager extends ChangeNotifier {
     _displays = displays.isEmpty ? [DisplayInfo.primaryFallback()] : displays;
     final candidates = stageDisplays;
     if (!candidates.any((display) => display.id == _selectedStageDisplayId)) {
-      if (_mode == DisplayMode.dualScreen) {
-        _disconnectedStageDisplay = previous;
+      if (_mode == DisplayMode.dualScreen &&
+          (usesAppleDisplays || candidates.isEmpty)) {
+        if (usesAppleDisplays) _disconnectedStageDisplay = previous;
         _mode = DisplayMode.singleScreen;
       }
       if (_disconnectedStageDisplay == null) {
@@ -164,7 +163,9 @@ class DisplayManager extends ChangeNotifier {
       }
     }
     notifyListeners();
-    if (_autoOpenOnAttach &&
+    final autoOpen = !usesAppleDisplays ||
+        (Platform.isMacOS && _autoOpenMac && !requiresStageSelection);
+    if ((autoOpen || _disconnectedStageDisplay != null) &&
         _mode == DisplayMode.singleScreen &&
         previous == null &&
         stageDisplay != null) {
@@ -211,7 +212,6 @@ class DisplayManager extends ChangeNotifier {
       _selectedStageDisplayId = target;
     }
     _disconnectedStageDisplay = null;
-    _autoOpenOnAttach = true;
     _stagePreviewVisible = preview;
     _mode = preview ? DisplayMode.previewWindow : DisplayMode.dualScreen;
     notifyListeners();
@@ -219,7 +219,7 @@ class DisplayManager extends ChangeNotifier {
 
   Future<void> closeStageWindow() async {
     _disconnectedStageDisplay = null;
-    _autoOpenOnAttach = false;
+    _autoOpenMac = false;
     _stagePreviewVisible = false;
     _mode = DisplayMode.singleScreen;
     notifyListeners();
@@ -227,6 +227,10 @@ class DisplayManager extends ChangeNotifier {
 
   Future<void> savePreference(DisplayMode mode) async {
     if (!supportsIndependentStage) return;
+    if (Platform.isIOS) {
+      if (mode == DisplayMode.singleScreen) return closeStageWindow();
+      return openStageWindow(preview: mode == DisplayMode.previewWindow);
+    }
     _mode = mode;
     notifyListeners();
   }
@@ -237,7 +241,14 @@ class DisplayManager extends ChangeNotifier {
   void startHotPlugDetection() {
     if (!supportsIndependentStage || _listening) return;
     _listening = true;
-    _nativeWindowService.setDisplayChangeHandler(_onNativeDisplayChange);
+    _nativeWindowService.setDisplayChangeHandler(
+      _onNativeDisplayChange,
+      onControllerDisconnect: () {
+        _detectionGeneration++;
+        _displays = [DisplayInfo.primaryFallback()];
+        unawaited(closeStageWindow());
+      },
+    );
   }
 
   void _onNativeDisplayChange() {

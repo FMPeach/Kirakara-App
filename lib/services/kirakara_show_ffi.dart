@@ -368,6 +368,8 @@ class KirakaraShowFFI {
   _StartCastStream? _startCastStream;
   _GetCastStreamPort? _getCastStreamPort;
   _StopCastStream? _stopCastStream;
+  void Function(ShowHostHandle, int)? _setCastOperation;
+  bool Function(ShowHostHandle)? _tryStopCastStream;
   _SetStageOverlayState? _setStageOverlayState;
   _SetIdleBackgroundImage? _setIdleBackgroundImage;
 
@@ -444,6 +446,10 @@ class KirakaraShowFFI {
       _playbackFailed = _dylib.lookupFunction<IsBufferingNative, _IsBuffering>(
           'kirakara_android_playback_failed');
     } else {
+      if (_dylib.providesSymbol('show_host_playback_failed')) {
+        _playbackFailed = _dylib.lookupFunction<IsBufferingNative, _IsBuffering>(
+            'show_host_playback_failed');
+      }
       _setStageVisible =
           _dylib.lookupFunction<SetStageVisibleNative, _SetStageVisible>(
         'show_host_set_stage_visible',
@@ -483,6 +489,18 @@ class KirakaraShowFFI {
       _startCastStream = null;
       _getCastStreamPort = null;
       _stopCastStream = null;
+    }
+    // Either optional export may be absent. Keep the original Cast ABI usable.
+    if (Platform.isWindows) {
+      if (_dylib.providesSymbol('show_host_set_cast_operation')) {
+        _setCastOperation = _dylib.lookupFunction<
+            Void Function(ShowHostHandle, Uint64),
+            void Function(ShowHostHandle, int)>('show_host_set_cast_operation');
+      }
+      if (_dylib.providesSymbol('show_host_try_stop_cast_stream')) {
+        _tryStopCastStream = _dylib.lookupFunction<Bool Function(ShowHostHandle),
+            bool Function(ShowHostHandle)>('show_host_try_stop_cast_stream');
+      }
     }
     try {
       _setStageOverlayState = _dylib.lookupFunction<SetStageOverlayStateNative,
@@ -642,6 +660,8 @@ class KirakaraShowFFI {
   bool get isBuffering => _isBuffering?.call(_handle) ?? false;
   bool get playbackFailed => _playbackFailed?.call(_handle) ?? false;
 
+  void setCastOperation(int id) => _setCastOperation?.call(_handle, id);
+
   bool startCastStream(int port) =>
       _startCastStream?.call(_handle, port) ?? false;
   Future<bool> startAndroidCast(int port) =>
@@ -649,7 +669,15 @@ class KirakaraShowFFI {
   Future<bool> stopAndroidCast() =>
       _androidCast(_dllPath, _androidInstance!, _handle.address, null);
   int get castStreamPort => _getCastStreamPort?.call(_handle) ?? 0;
-  void stopCastStream() => _stopCastStream?.call(_handle);
+  void stopCastStream() {
+    final stop = _tryStopCastStream;
+    if (stop == null) {
+      _stopCastStream?.call(_handle);
+    } else if (!stop(_handle)) {
+      throw StateError('无法停止投屏输出');
+    }
+    _setCastOperation?.call(_handle, 0);
+  }
 
   static String _resourcePath(String name, String? executablePath) {
     final root = File(executablePath ?? Platform.resolvedExecutable).parent.uri;

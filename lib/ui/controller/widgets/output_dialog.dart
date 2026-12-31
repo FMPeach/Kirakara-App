@@ -30,8 +30,13 @@ class _OutputDialogState extends State<_OutputDialog> {
       await action();
     } catch (error) {
       if (!mounted) return;
+      final diagnostics =
+          Platform.isIOS ? null : widget.castService.diagnostics;
+      if (identical(diagnostics?.lastFailure?.$1, error)) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('显示输出操作失败：$error')),
+        SnackBar(
+            content:
+                Text(diagnostics == null ? '显示输出操作失败：$error' : '显示输出操作失败')),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -58,7 +63,10 @@ class _OutputDialogState extends State<_OutputDialog> {
       final device = await widget.castService.addManualRenderer(value);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已添加 DLNA 设备：${device.friendlyName}')),
+        SnackBar(
+            content: Text(widget.castService.diagnostics == null
+                ? '已添加 DLNA 设备：${device.friendlyName}'
+                : '已添加 DLNA 设备')),
       );
     });
   }
@@ -68,15 +76,18 @@ class _OutputDialogState extends State<_OutputDialog> {
     return AnimatedBuilder(
       animation: Listenable.merge([
         widget.displayManager,
-        widget.castService,
+        if (!Platform.isIOS) widget.castService,
       ]),
       builder: (context, _) {
         final manager = widget.displayManager;
-        final dualEnabled = manager.mode == DisplayMode.dualScreen ||
-            manager.disconnectedStageDisplay != null;
-        final canStart =
-            manager.hasPhysicalStageDisplay && !manager.requiresStageSelection;
-        final castActive = widget.castService.isEnabled;
+        final dualActive = widget.displayManager.mode == DisplayMode.dualScreen;
+        final displays = manager.stageDisplays;
+        final target = manager.stageDisplay;
+        final canSwitch =
+            target != null && (dualActive || !manager.requiresStageSelection);
+        final showDisplays = dualActive ||
+            (manager.usesAppleDisplays && displays.isNotEmpty);
+        final castActive = !Platform.isIOS && widget.castService.isEnabled;
         return Dialog(
           backgroundColor: KiraColors.surface,
           shape: RoundedRectangleBorder(
@@ -99,40 +110,72 @@ class _OutputDialogState extends State<_OutputDialog> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (manager.supportsIndependentStage) ...[
+                        if (Platform.isIOS && !manager.supportsIndependentStage)
+                          const _OutputEmptyState(text: '播放引擎不可用'),
+                        if (widget.displayManager.supportsIndependentStage) ...[
                           _OutputModeSection(
-                            onConnect: Platform.isIOS &&
-                                    !widget.displayManager.hasPhysicalStageDisplay
-                                ? () => _run(_refreshDisplays)
-                                : null,
                             icon: Icons.connected_tv_outlined,
                             title: '双屏异显',
-                            active: dualEnabled,
-                            enabled: !_busy &&
-                                (dualEnabled ||
-                                    (canStart && !_refreshingDisplays)),
+                            active: dualActive,
+                            waitingFor: manager.disconnectedStageDisplay?.name,
+                            mirrored: Platform.isMacOS &&
+                                manager.controllerDisplay.isMirrored,
+                            enabled: !_busy && !_refreshingDisplays && canSwitch,
                             onChanged: (value) => _run(
-                              () => widget.onDisplaySelected(
-                                value ? manager.stageDisplay : null,
-                              ),
+                              () => widget.onDisplaySelected(value ? target : null),
                             ),
-                            detail: manager.usesAppleDisplays || dualEnabled
-                                ? _buildDisplayDetail()
+                            detail: showDisplays
+                                ? _buildDisplayDetail(displays, dualActive ? target : null)
                                 : null,
                           ),
                           const Divider(height: 1, color: KiraColors.line),
                         ],
-                        _OutputModeSection(
-                          icon: Icons.cast,
-                          title: '无线投屏',
-                          subtitle: manager.usesAppleDisplays ? 'DLNA' : null,
-                          active: castActive,
-                          enabled: !_busy,
-                          onChanged: (value) => _run(
-                            () => widget.onCastChanged(value),
+                        if (manager.usesAppleDisplays &&
+                            manager.supportsIndependentStage) ...[
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
+                            child: Text(
+                              '无线投屏',
+                              style: TextStyle(
+                                color: KiraColors.cream,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                          detail: castActive ? _buildCastDetail() : null,
-                        ),
+                          if (Platform.isIOS)
+                            const ListTile(
+                              contentPadding:
+                                  EdgeInsets.symmetric(horizontal: 24),
+                              leading:
+                                  Icon(Icons.airplay, color: KiraColors.muted),
+                              title: Text(
+                                'AirPlay',
+                                style: TextStyle(color: KiraColors.cream),
+                              ),
+                              trailing: SizedBox.square(
+                                dimension: 48,
+                                child: UiKitView(
+                                  viewType:
+                                      NativeWindowService.airPlayRoutePickerViewType,
+                                ),
+                              ),
+                            ),
+                        ],
+                        if (!Platform.isIOS)
+                          _OutputModeSection(
+                            icon: Icons.cast,
+                            title: Platform.isMacOS &&
+                                    manager.supportsIndependentStage
+                                ? 'DLNA'
+                                : '无线投屏',
+                            active: castActive,
+                            enabled: !_busy,
+                            onChanged: (value) => _run(
+                              () => widget.onCastChanged(value),
+                            ),
+                            detail: castActive ? _buildCastDetail() : null,
+                          ),
                       ],
                     ),
                   ),
@@ -175,72 +218,26 @@ class _OutputDialogState extends State<_OutputDialog> {
     );
   }
 
-  Widget _buildDisplayDetail() {
-    final manager = widget.displayManager;
-    final displays = manager.stageDisplays;
-    final selected =
-        manager.mode == DisplayMode.dualScreen ? manager.stageDisplay : null;
-    final waiting = manager.disconnectedStageDisplay;
-    final mirrored = manager.controllerDisplay.isMirrored;
+  Widget _buildDisplayDetail(List<DisplayInfo> displays, DisplayInfo? selected) {
     return _OutputDetail(
-      title: _refreshingDisplays ? '正在刷新显示器…' : '选择观众屏幕',
+      title: _refreshingDisplays ? '正在刷新显示器…' : '选择显示器',
       refreshing: _refreshingDisplays,
       onRefresh: _busy || _refreshingDisplays ? null : _refreshDisplays,
       children: [
-        if (manager.usesAppleDisplays) ...[
-          if (Platform.isIOS)
-            _displayHint('使用 AirPlay 时，在控制中心的「屏幕镜像」中连接电视。选择观众屏幕后，iPad 可继续点歌。')
-          else if (mirrored)
-            _displayHint('主屏正在镜像。请在控制中心的「屏幕镜像」中改为「扩展显示器」。', warning: true)
-          else
-            _displayHint(
-                '使用 AirPlay 时，在控制中心的「屏幕镜像」中连接设备，选择「扩展显示器」。点选下方屏幕显示观众画面，本机继续点歌。'),
-          _displayHint(Platform.isIOS
-              ? '音频跟随系统输出，可在控制中心的播放控件中切换。'
-              : '音频跟随系统输出，可在控制中心的「声音」中切换。'),
-          if (widget.castService.isEnabled && displays.isNotEmpty)
-            _displayHint('选择观众屏幕将关闭 DLNA 投屏。', warning: true),
-        ],
-        if (waiting != null && displays.isNotEmpty)
-          _displayHint('「${waiting.name}」已断开。要使用当前可用的屏幕，请在下方重新选择。',
-              warning: true)
-        else if (waiting != null)
-          _displayHint('「${waiting.name}」已断开，正在等待重新连接。关闭双屏异显可取消等待。',
-              warning: true)
-        else if (Platform.isIOS && displays.isEmpty)
-          const _OutputEmptyState(text: '暂未检测到可独立显示观众画面的外屏')
-        else if (displays.isEmpty && !mirrored)
-          const _OutputEmptyState(text: '未检测到扩展显示器'),
         for (final display in displays)
           _OutputDeviceRow(
             icon: Icons.desktop_windows_outlined,
             title: display.name,
-            subtitle: !Platform.isIOS && displays.length > 1
+            subtitle: Platform.isMacOS && displays.length > 1
                 ? '${display.sizeLabel} · 位置 (${display.left}, ${display.top})'
                 : display.sizeLabel,
             selected: selected?.id == display.id,
             stateLabel: selected?.id == display.id ? '显示中' : null,
             onTap: _busy || _refreshingDisplays || selected?.id == display.id
                 ? null
-                : () => _run(
-                      () => widget.onDisplaySelected(display),
-                    ),
+                : () => _run(() => widget.onDisplaySelected(display)),
           ),
       ],
-    );
-  }
-
-  Widget _displayHint(String text, {bool warning = false}) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: warning ? KiraColors.amber : KiraColors.muted,
-          fontSize: 13,
-          height: 1.5,
-        ),
-      ),
     );
   }
 
@@ -301,7 +298,8 @@ class _OutputDialogState extends State<_OutputDialog> {
             ],
           ),
         ),
-        if (widget.castService.lastError != null)
+        if (widget.castService.diagnostics == null &&
+            widget.castService.lastError != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
             child: Text(
@@ -396,10 +394,10 @@ class _ManualDlnaRendererDialogState extends State<_ManualDlnaRendererDialog> {
 
 class _OutputModeSection extends StatelessWidget {
   const _OutputModeSection({
-    this.onConnect,
     required this.icon,
     required this.title,
-    this.subtitle,
+    this.waitingFor,
+    this.mirrored = false,
     required this.active,
     required this.enabled,
     required this.onChanged,
@@ -408,52 +406,15 @@ class _OutputModeSection extends StatelessWidget {
 
   final IconData icon;
   final String title;
-  final String? subtitle;
+  final String? waitingFor;
+  final bool mirrored;
   final bool active;
   final bool enabled;
   final ValueChanged<bool> onChanged;
-  final VoidCallback? onConnect;
   final Widget? detail;
 
   @override
   Widget build(BuildContext context) {
-    if (onConnect != null && !active) {
-      return ExpansionTile(
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: const Text('连接外接显示器或 AirPlay'),
-        onExpansionChanged: (open) {
-          if (open) onConnect!();
-        },
-        children: [
-          detail ??
-              _OutputDetail(
-                title: '检测外屏',
-                refreshing: false,
-                onRefresh: onConnect,
-                children: const [
-                  Text('接入显示器，或从 iPad 右上角下滑，在控制中心的「屏幕镜像」中选择电视。连接后返回这里选择观众屏幕。'),
-                ],
-              ),
-        ],
-      );
-    }
-    if (Platform.isIOS) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SwitchListTile(
-            title: Text(title),
-            subtitle: subtitle == null ? null : Text(subtitle!),
-            secondary: Icon(icon),
-            value: active,
-            activeTrackColor: KiraColors.red,
-            onChanged: enabled ? onChanged : null,
-          ),
-          if (detail != null) detail!,
-        ],
-      );
-    }
     return ColoredBox(
       color: active ? const Color(0x0ad9463e) : Colors.transparent,
       child: Column(
@@ -471,9 +432,8 @@ class _OutputModeSection extends StatelessWidget {
                     height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: active
-                          ? KiraColors.accentSoft
-                          : KiraColors.surface2,
+                      color:
+                          active ? KiraColors.accentSoft : KiraColors.surface2,
                       borderRadius: BorderRadius.circular(KiraRadii.md),
                       border: Border.all(
                         color: active
@@ -494,18 +454,25 @@ class _OutputModeSection extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: KiraColors.cream,
+                      style: TextStyle(
+                        color: !enabled && detail == null
+                            ? KiraColors.muted
+                            : KiraColors.cream,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  if (subtitle != null)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Text(subtitle!,
-                          style: const TextStyle(color: KiraColors.muted)),
+                  if (mirrored)
+                    const Tooltip(
+                      message: '主屏正在镜像，请在控制中心改为扩展显示器',
+                      child: Icon(Icons.info_outline, color: KiraColors.muted),
+                    ),
+                  if (waitingFor != null)
+                    IconButton(
+                      tooltip: '取消等待重连：$waitingFor',
+                      icon: const Icon(Icons.link_off, color: KiraColors.muted),
+                      onPressed: () => onChanged(false),
                     ),
                   Switch(
                     value: active,
