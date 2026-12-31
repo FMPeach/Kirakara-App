@@ -2,7 +2,7 @@ import Flutter
 import UIKit
 
 class SceneDelegate: FlutterSceneDelegate {
-  fileprivate static weak var controllerScene: UIWindowScene?
+  private(set) static weak var controllerScene: UIWindowScene?
   private static let controller = UIStoryboard(name: "Main", bundle: nil).instantiateInitialViewController()
   private var unregisterAudience: (() -> Void)?
 
@@ -57,6 +57,7 @@ class SceneDelegate: FlutterSceneDelegate {
 
   override func sceneDidEnterBackground(_ scene: UIScene) {
     guard Self.controllerScene === scene else { return }
+    stageBridge?.airPlay.stop()
     setForeground(false)
     super.sceneDidEnterBackground(scene)
   }

@@ -33,6 +33,15 @@ final class ShowHostLibrary {
   }
 
   #if os(iOS)
+  func airPlayActivation(for host: UnsafeMutableRawPointer, port: UInt16) -> ((Bool) -> Bool)? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let symbol = resolveSymbol("show_host_set_airplay_active") else { return nil }
+    typealias SetActive = @convention(c) (UnsafeMutableRawPointer?, UInt16, Bool) -> Bool
+    let setActive = unsafeBitCast(symbol, to: SetActive.self)
+    return { active in setActive(host, port, active) }
+  }
+
   func audienceCleanup(for host: UnsafeMutableRawPointer) -> (() -> Void)? {
     lock.lock()
     defer { lock.unlock() }

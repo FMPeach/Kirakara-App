@@ -1,5 +1,4 @@
 import AVFoundation
-import AVKit
 import Flutter
 import UIKit
 
@@ -20,9 +19,9 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "KirakaraStage") else { return }
-    registrar.register(AirPlayRoutePickerFactory(), withId: "kirakara/airplay_route_picker")
     let channel = FlutterMethodChannel(name: "kirakara/window", binaryMessenger: registrar.messenger())
     let stage = StageBridge(registrar: registrar, windowChannel: channel)
+    registrar.register(stage.airPlay, withId: "kirakara/airplay_route_picker")
     registrar.publish(stage)
     channel.setMethodCallHandler { [weak stage] call, result in
       guard let stage else { return result(FlutterMethodNotImplemented) }
@@ -46,21 +45,8 @@ import UIKit
   }
 }
 
-private final class AirPlayRoutePickerFactory: NSObject, FlutterPlatformViewFactory {
-  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64,
-              arguments args: Any?) -> FlutterPlatformView {
-    let picker = AirPlayRoutePicker(frame: frame)
-    picker.prioritizesVideoDevices = true
-    picker.tintColor = .white
-    return picker
-  }
-}
-
-private final class AirPlayRoutePicker: AVRoutePickerView, FlutterPlatformView {
-  func view() -> UIView { self }
-}
-
 final class StageBridge: NSObject {
+  let airPlay: AirPlayBridge
   private weak var registry: FlutterTextureRegistry?
   private let windowChannel: FlutterMethodChannel
   private var audience: (host: UnsafeMutableRawPointer, hide: () -> Void)?
@@ -72,7 +58,8 @@ final class StageBridge: NSObject {
     didSet { if foreground != oldValue { update() } }
   }
 
-  init(registrar: FlutterPluginRegistrar, windowChannel: FlutterMethodChannel) {
+  @MainActor init(registrar: FlutterPluginRegistrar, windowChannel: FlutterMethodChannel) {
+    airPlay = AirPlayBridge(messenger: registrar.messenger())
     self.windowChannel = windowChannel
     registry = registrar.textures()
     channel = FlutterMethodChannel(name: "kirakara/stage_texture", binaryMessenger: registrar.messenger())
@@ -139,7 +126,8 @@ final class StageBridge: NSObject {
     textureID = nil
   }
 
-  func controllerDisconnected() {
+  @MainActor func controllerDisconnected() {
+    airPlay.stop()
     audience?.hide()
     windowChannel.invokeMethod("onControllerDisconnect", arguments: nil)
   }

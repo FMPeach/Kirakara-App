@@ -740,14 +740,24 @@ class _ControllerScreenState extends State<ControllerScreen> {
       if (widget.displayManager.usesAppleDisplays) {
         unawaited(widget.displayManager.detectDisplays());
       }
+      final dialog = _OutputDialog(
+        displayManager: widget.displayManager,
+        castService: widget.castService,
+        onCastChanged: _setCastModeEnabled,
+        onDisplaySelected: _selectStageDisplay,
+        onCastDevicePressed: _toggleCastDevice,
+      );
       await _showControllerDialog<void>(
-        builder: (context) => _OutputDialog(
-          displayManager: widget.displayManager,
-          castService: widget.castService,
-          onCastChanged: _setCastModeEnabled,
-          onDisplaySelected: _selectStageDisplay,
-          onCastDevicePressed: _toggleCastDevice,
-        ),
+        builder: (_) => Platform.isIOS
+            ? PopScope<void>(
+                onPopInvokedWithResult: (didPop, _) {
+                  if (didPop && mounted && !widget.castService.isCasting) {
+                    unawaited(widget.castService.disableCastMode());
+                  }
+                },
+                child: dialog,
+              )
+            : dialog,
       );
     } finally {
       _outputDialogOpen = false;
@@ -789,6 +799,11 @@ class _ControllerScreenState extends State<ControllerScreen> {
       if (_hasStageOutput) {
         trace?.step('stage');
         await _closeStageOutput();
+      }
+      if (Platform.isIOS) {
+        if (!mounted || _hasStageOutput) return;
+        unawaited(widget.castService.startAirPlay(widget.kirakaraShowService));
+        return;
       }
       // Discovery outlives the switch operation and owns its own journal.
       unawaited(widget.castService

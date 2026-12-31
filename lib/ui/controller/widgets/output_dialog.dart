@@ -76,7 +76,7 @@ class _OutputDialogState extends State<_OutputDialog> {
     return AnimatedBuilder(
       animation: Listenable.merge([
         widget.displayManager,
-        if (!Platform.isIOS) widget.castService,
+        widget.castService,
       ]),
       builder: (context, _) {
         final manager = widget.displayManager;
@@ -87,7 +87,7 @@ class _OutputDialogState extends State<_OutputDialog> {
             target != null && (dualActive || !manager.requiresStageSelection);
         final showDisplays = dualActive ||
             (manager.usesAppleDisplays && displays.isNotEmpty);
-        final castActive = !Platform.isIOS && widget.castService.isEnabled;
+        final castActive = widget.castService.isEnabled;
         return Dialog(
           backgroundColor: KiraColors.surface,
           shape: RoundedRectangleBorder(
@@ -144,22 +144,15 @@ class _OutputDialogState extends State<_OutputDialog> {
                             ),
                           ),
                           if (Platform.isIOS)
-                            const ListTile(
-                              contentPadding:
-                                  EdgeInsets.symmetric(horizontal: 24),
-                              leading:
-                                  Icon(Icons.airplay, color: KiraColors.muted),
-                              title: Text(
-                                'AirPlay',
-                                style: TextStyle(color: KiraColors.cream),
+                            _OutputModeSection(
+                              icon: Icons.airplay,
+                              title: 'AirPlay',
+                              active: castActive,
+                              enabled: !_busy,
+                              onChanged: (value) => _run(
+                                () => widget.onCastChanged(value),
                               ),
-                              trailing: SizedBox.square(
-                                dimension: 48,
-                                child: UiKitView(
-                                  viewType:
-                                      NativeWindowService.airPlayRoutePickerViewType,
-                                ),
-                              ),
+                              detail: _buildAirPlayDetail(),
                             ),
                         ],
                         if (!Platform.isIOS)
@@ -238,6 +231,31 @@ class _OutputDialogState extends State<_OutputDialog> {
                 : () => _run(() => widget.onDisplaySelected(display)),
           ),
       ],
+    );
+  }
+
+  Widget? _buildAirPlayDetail() {
+    final cast = widget.castService;
+    if (!cast.isEnabled && cast.lastError == null) return null;
+    final ready = cast.state != CastState.idle;
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 82, right: 24),
+      title: Text(
+        cast.lastError ?? switch (cast.state) {
+          CastState.idle => '正在准备 AirPlay…',
+          CastState.searching => '请选择 AirPlay 设备',
+          CastState.casting => '投屏中',
+        },
+        style: const TextStyle(color: KiraColors.cream),
+      ),
+      trailing: ready
+          ? const SizedBox.square(
+              dimension: 48,
+              child: UiKitView(
+                viewType: NativeWindowService.airPlayRoutePickerViewType,
+              ),
+            )
+          : null,
     );
   }
 

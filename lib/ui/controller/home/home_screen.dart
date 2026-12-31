@@ -21,7 +21,9 @@ class _LeftPane extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = playbackService.state;
     final song = state.currentSong;
-    final castActive = castService.state != CastState.idle;
+    final castActive = Platform.isIOS
+        ? castService.isCasting
+        : castService.state != CastState.idle;
     return LayoutBuilder(
       builder: (context, constraints) {
         const songStripHeight = 148.0;
